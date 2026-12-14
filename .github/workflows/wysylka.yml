@@ -1,0 +1,168 @@
+name: Wysyłka
+
+# Cold maile StykCompany z kont OVH (SMTP/IMAP). Plik idzie do .github/workflows/, skrypt do wysylka/.
+# Repo jest PUBLICZNE, więc:
+#   - log i podsumowanie zawierają tylko liczby,
+#   - stan (kto dostał który mail, odpowiedzi, wypisani) jest szyfrowany hasłem LEADY_HASLO przed zapisem w cache i w kopii,
+#   - hasła kont tylko w sekrecie KONTA_JSON (maskowane w logu).
+# Bezpieczniki: harmonogram działa na sucho, dopóki zmienna repo TRYB_HARMONOGRAM != produkcja;
+# produkcja tylko przy WYSYLKA_WLACZONA=tak i stopce bez [..]; brak stanu = brak wysyłki (poza ręcznym pierwszym startem).
+# Trwała księga wysłanych maili leży w skrzynkach OVH (folder Cold-wyslane), więc cofnięty stan nie powoduje drugiego maila 1.
+on:
+  schedule:
+    - cron: '7,37 6-15 * * 1-5'     # co 30 min, ok. 7:00–16:30 czasu PL zimą (8–17:30 latem); skrypt sam pilnuje okna 8–16 i świąt
+  workflow_dispatch:
+    inputs:
+      tryb:
+        description: 'sucho = nic nie wysyła; test = 3 maile z każdego aliasu na TEST_ODBIORCA; produkcja = prawdziwa wysyłka'
+        required: true
+        type: choice
+        options: [sucho, test, produkcja]
+      pierwszy_start:
+        description: 'tak = pierwszy start produkcji (tworzy pusty stan). Tylko raz!'
+        required: false
+        type: choice
+        options: [nie, tak]
+      wznow:
+        description: 'tak = zdejmij STOP po przekroczeniu progu odbić'
+        required: false
+        type: choice
+        options: [nie, tak]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: wysylka
+  cancel-in-progress: false
+
+jobs:
+  wysylka:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Ustal tryb
+        id: t
+        run: |
+          tryb="${{ inputs.tryb || vars.TRYB_HARMONOGRAM || 'sucho' }}"
+          if [ "$tryb" != "sucho" ] && [ "${{ github.ref }}" != "refs/heads/${{ github.event.repository.default_branch }}" ]; then
+            echo "Wysyłka tylko z gałęzi domyślnej"; exit 1
+          fi
+          echo "tryb=$tryb" >> "$GITHUB_OUTPUT"
+      - name: Sprawdź sekrety i zamaskuj hasła
+        env:
+          A: ${{ secrets.LEADY_HASLO }}
+          KONTA_JSON: ${{ secrets.KONTA_JSON }}
+        run: |
+          [ -n "$A" ] || { echo "Brak sekretu LEADY_HASLO"; exit 1; }
+          [ "${{ steps.t.outputs.tryb }}" = "sucho" ] || [ -n "$KONTA_JSON" ] || { echo "Brak sekretu KONTA_JSON"; exit 1; }
+          if [ -n "$KONTA_JSON" ]; then
+            python3 -c 'import json,os;[print("::add-mask::"+k["haslo"]) for k in json.loads(os.environ["KONTA_JSON"])]'
+          fi
+      - name: Wczytaj stan z cache
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: stan-cache
+          key: wysylka-stan-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: wysylka-stan-
+      - name: Wczytaj kopię stanu i wybierz nowszą
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LEADY_HASLO: ${{ secrets.LEADY_HASLO }}
+          REPO: ${{ github.repository }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          mkdir -p stan stan-cache stan-art
+          # tylko kopie z tego repo (nie z forków) i z gałęzi domyślnej
+          id=$(gh api "repos/$REPO/actions/artifacts?name=wysylka-stan&per_page=20" \
+            --jq "[.artifacts[] | select(.expired==false) | select(.workflow_run.head_repository_id==$REPO_ID)
+                  | select(.workflow_run.head_branch==\"${{ github.event.repository.default_branch }}\")][0].id // empty" || true)
+          if [ -n "$id" ]; then
+            gh api "repos/$REPO/actions/artifacts/$id/zip" > k.zip && unzip -o -q k.zip -d stan-art && rm k.zip
+          fi
+          sc=$(cat stan-cache/seq.txt 2>/dev/null || echo 0); sa=$(cat stan-art/seq.txt 2>/dev/null || echo 0)
+          src=stan-cache; [ "$sa" -gt "$sc" ] && src=stan-art
+          echo "Stan: cache seq=$sc, kopia seq=$sa -> używam $src"
+          if [ -f "$src/wysylka.db.enc" ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$src/wysylka.db.enc" -out stan/wysylka.db -pass env:LEADY_HASLO \
+              || { rm -f stan/wysylka.db; echo "Nie da się odszyfrować stanu (zmienione LEADY_HASLO?)"; exit 1; }
+          fi
+      - name: Pobierz partie leadów
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LEADY_HASLO: ${{ secrets.LEADY_HASLO }}
+          REPO: ${{ github.repository }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          mkdir -p wejscie a
+          # artefakty leady-* z przebiegów workflow „Cold leady” tego repo; skrypt sam pomija już zaimportowane
+          for p in 1 2 3 4 5 6 7 8 9 10; do
+            gh api "repos/$REPO/actions/artifacts?per_page=100&page=$p" > strona.json
+            jq -r ".artifacts[] | select(.expired==false) | select(.name|startswith(\"leady-\"))
+                   | select(.workflow_run.head_repository_id==$REPO_ID) | .id" strona.json >> lista.txt
+            [ "$(jq '.artifacts | length' strona.json)" -lt 100 ] && break
+          done
+          n=0
+          while read -r id; do
+            gh api "repos/$REPO/actions/artifacts/$id/zip" > a.zip || continue
+            rm -rf a/* && unzip -o -q a.zip -d a && rm a.zip
+            for f in a/*.csv.enc; do
+              [ -f "$f" ] || continue
+              openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$f" -out "wejscie/${id}__$(basename "$f" .enc)" -pass env:LEADY_HASLO \
+                || { rm -f "wejscie/${id}__$(basename "$f" .enc)"; echo "Pominięty plik, którego nie da się odszyfrować"; }
+            done
+            n=$((n+1))
+          done < <(sort -u lista.txt)
+          rm -rf a lista.txt strona.json
+          echo "Partie: $n, pliki CSV: $(ls wejscie | wc -l)"
+      - name: Wyślij
+        env:
+          TRYB: ${{ steps.t.outputs.tryb }}
+          KONTA_JSON: ${{ secrets.KONTA_JSON }}
+          TEST_ODBIORCA: ${{ secrets.TEST_ODBIORCA }}
+          STOPKA: ${{ vars.STOPKA }}
+          WYSYLKA_WLACZONA: ${{ vars.WYSYLKA_WLACZONA }}
+          PIERWSZY_START: ${{ inputs.pierwszy_start }}
+          WZNOW: ${{ inputs.wznow }}
+          CEL_NOWYCH: ${{ vars.CEL_NOWYCH || '500' }}
+          LIMIT_DOMENA: ${{ vars.LIMIT_DOMENA || '35' }}
+          SMTP_HOST: ${{ vars.SMTP_HOST || 'smtp.mail.ovh.net' }}
+          IMAP_HOST: ${{ vars.IMAP_HOST || 'imap.mail.ovh.net' }}
+          NADAWCA_NAZWA: ${{ vars.NADAWCA_NAZWA || 'Mateusz Lech' }}
+        run: python wysylka/wysylka.py
+      - name: Zaszyfruj stan (tylko po udanym przebiegu produkcyjnym)
+        id: zapis
+        if: always()
+        env:
+          LEADY_HASLO: ${{ secrets.LEADY_HASLO }}
+        run: |
+          rm -rf wejscie
+          if [ -f stan/ZAPISZ ] && [ -f stan/wysylka.db ]; then
+            mkdir -p stan-nowy
+            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in stan/wysylka.db -out stan-nowy/wysylka.db.enc -pass env:LEADY_HASLO
+            cp stan/seq.txt stan-nowy/
+            rm -rf stan-cache && mv stan-nowy stan-cache
+            echo "zapisz=tak" >> "$GITHUB_OUTPUT"
+          else
+            echo "Stan bez zmian (sucho/test albo przebieg przerwany)"
+          fi
+          [ -f stan/wysylka.db ] && shred -u stan/wysylka.db || true
+      - name: Zapisz stan w cache
+        if: always() && steps.zapis.outputs.zapisz == 'tak'
+        uses: actions/cache/save@v4
+        with:
+          path: stan-cache
+          key: wysylka-stan-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Zapisz kopię stanu
+        if: always() && steps.zapis.outputs.zapisz == 'tak'
+        uses: actions/upload-artifact@v4
+        with:
+          name: wysylka-stan
+          path: stan-cache/
+          retention-days: 30
