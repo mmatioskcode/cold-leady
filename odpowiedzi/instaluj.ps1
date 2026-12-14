@@ -28,6 +28,9 @@ function ZnajdzPythonw {
 Krok "1/6 Python"
 $pyw = ZnajdzPythonw
 if (-not $pyw) {
+  if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+    throw "Brak programu winget. Zainstaluj Pythona ręcznie z https://www.python.org/downloads/ (zaznacz 'Add python.exe to PATH') i uruchom instalator ponownie."
+  }
   Write-Host "Instaluję Python 3.12 (winget)..."
   winget install -e --id Python.Python.3.12 --scope user --accept-source-agreements --accept-package-agreements
   OdswiezPath
@@ -38,13 +41,21 @@ $py = Join-Path (Split-Path $pyw) "python.exe"
 Write-Host "Python: $py"
 
 Krok "2/6 Claude Code"
-$claude = Join-Path $env:USERPROFILE ".local\bin\claude.exe"
+$binClaude = Join-Path $env:USERPROFILE ".local\bin"
+$claude = Join-Path $binClaude "claude.exe"
 if (-not (Test-Path $claude) -and -not (Get-Command claude -ErrorAction SilentlyContinue)) {
   Write-Host "Instaluję Claude Code (oficjalny instalator Anthropic)..."
   irm https://claude.ai/install.ps1 | iex
-  OdswiezPath
 }
-Write-Host "Claude Code: OK"
+# folder Claude Code w ścieżce użytkownika (instalator Anthropic tego nie robi), żeby działało „claude” w nowym oknie
+$sciezkaU = [Environment]::GetEnvironmentVariable("Path", "User")
+if ((Test-Path $claude) -and ($sciezkaU -notlike "*$binClaude*")) {
+  [Environment]::SetEnvironmentVariable("Path", ($sciezkaU.TrimEnd(";") + ";" + $binClaude), "User")
+}
+OdswiezPath
+if (-not (Test-Path $claude)) { $c = Get-Command claude -ErrorAction SilentlyContinue; if ($c) { $claude = $c.Source } }
+if (-not (Test-Path $claude)) { throw "Nie znalazłem Claude Code po instalacji. Zobacz https://code.claude.com/docs/en/troubleshoot-install" }
+Write-Host "Claude Code: $claude"
 
 Krok "3/6 Pliki programu -> $Prog"
 New-Item -ItemType Directory -Force -Path $Prog, $Tajne | Out-Null
@@ -74,22 +85,25 @@ $xml | Out-File -Encoding Unicode (Join-Path $Prog "StykPoczta-zadanie-gotowe.xm
 Register-ScheduledTask -TaskName "StykPoczta" -Xml $xml -Force | Out-Null
 Write-Host "Zadanie 'StykPoczta' zarejestrowane."
 
-# skróty do kliknięcia (pełna ścieżka do Pythona, więc działają niezależnie od PATH)
+# skróty do kliknięcia; ścieżki przez %USERPROFILE% i %~dp0, więc polskie znaki w nazwie konta Windows nie przeszkadzają
+$pyCmd = $py.Replace($env:USERPROFILE, "%USERPROFILE%")
+$clCmd = $claude.Replace($env:USERPROFILE, "%USERPROFILE%")
 $skroty = @{
-  "TEST.cmd"      = "`"$py`" obsluga.py test";
-  "TERAZ.cmd"     = "`"$py`" obsluga.py przebieg";
-  "SZKICE.cmd"    = "`"$py`" obsluga.py szkice";
-  "TERMINY.cmd"   = "`"$py`" obsluga.py terminy";
-  "ZATWIERDZ.cmd" = "set /p NR=Numer szkicu do wyslania: `r`n`"$py`" obsluga.py zatwierdz %NR%";
-  "ODRZUC.cmd"    = "set /p NR=Numer szkicu do odrzucenia: `r`n`"$py`" obsluga.py odrzuc %NR%"
+  "TEST.cmd"      = "`"$pyCmd`" obsluga.py test";
+  "TERAZ.cmd"     = "`"$pyCmd`" obsluga.py przebieg";
+  "SZKICE.cmd"    = "`"$pyCmd`" obsluga.py szkice";
+  "TERMINY.cmd"   = "`"$pyCmd`" obsluga.py terminy";
+  "ZATWIERDZ.cmd" = "set /p NR=Numer szkicu do wyslania: `r`n`"$pyCmd`" obsluga.py zatwierdz %NR%";
+  "ODRZUC.cmd"    = "set /p NR=Numer szkicu do odrzucenia: `r`n`"$pyCmd`" obsluga.py odrzuc %NR%";
+  "LOGOWANIE.cmd" = "echo Zaloguj sie w przegladarce, potem wpisz /exit`r`n`"$clCmd`""
 }
 foreach ($n in $skroty.Keys) {
-  "@echo off`r`nchcp 65001 >nul`r`ncd /d `"$Prog`"`r`n$($skroty[$n])`r`npause`r`n" | Out-File -Encoding ascii (Join-Path $Dom $n)
+  "@echo off`r`nchcp 65001 >nul`r`ncd /d `"%~dp0program`"`r`n$($skroty[$n])`r`npause`r`n" | Out-File -Encoding ascii (Join-Path $Dom $n)
 }
 
 Krok "6/6 Co dalej"
 Write-Host "a) Otwieram w Notatniku: konta.json (hasła OVH), ustawienia.json (Twój adres do powiadomień) i oferta.md (ceny, terminy)."
-Write-Host "b) Zaloguj Claude Code: wpisz  claude  i postępuj według okna przeglądarki (konto z subskrypcją), potem /exit."
+Write-Host "b) Zaloguj Claude Code: kliknij dwa razy LOGOWANIE.cmd w folderze $Dom (konto z subskrypcją), potem /exit."
 Write-Host "c) Sprawdź wszystko: kliknij dwa razy TEST.cmd w folderze $Dom"
 Start-Process explorer.exe $Dom
 Start-Process notepad.exe $konta

@@ -20,6 +20,7 @@ Ile kosztuje: 0 zł. Python i Claude Code są darmowe, Claude działa z Twojej s
 - Windows 10 lub 11, zalogowany na Twoim koncie, z internetem.
 - Komputer nie może się usypiać: **Ustawienia → System → Zasilanie → Ekran i uśpienie → „Uśpij komputer po”: Nigdy** (przy zasilaniu z sieci).
   Ekran może się wyłączać. Nie wylogowuj się z Windowsa (blokada ekranu Win+L jest OK).
+  Po restarcie (np. po aktualizacji Windows) program ruszy dopiero, gdy zalogujesz się na swoje konto Windows.
 
 ## Krok 1. Instalacja (jedna linijka, ok. 5 minut)
 
@@ -37,7 +38,18 @@ Ile kosztuje: 0 zł. Python i Claude Code są darmowe, Claude działa z Twojej s
 ## Krok 2. Uzupełnij trzy pliki (otworzą się same w Notatniku)
 
 **a) `konta.json` – hasła OVH** (leży w `C:\Users\<Ty>\.styk\`, tylko na tym komputerze, nigdy nie wysyłaj go nikomu ani do czatu).
-Wklej dokładnie ten sam tekst, który wpisałeś w GitHubie jako sekret `KONTA_JSON`. Zapisz (Ctrl+S).
+To ten sam tekst co sekret `KONTA_JSON` w GitHubie (GitHub nie pokaże go ponownie, więc wpisz go jeszcze raz albo wklej ze swojej kopii).
+Wzór (jeden blok `{…}` na każde z 8 kont, oddzielone przecinkami):
+
+```
+[
+  {"login": "kontakt@getstykcompany.pl", "haslo": "HASLO1", "nadawcy": ["kontakt@getstykcompany.pl", "kontakt@hellostykcompany.pl"]},
+  {"login": "kontakt@trystykcompany.pl", "haslo": "HASLO2", "nadawcy": ["kontakt@trystykcompany.pl"]}
+]
+```
+
+`login` = adres konta OVH, `haslo` = jego hasło, `nadawcy` = wszystkie adresy (aliasy) tego konta. Jeśli hasło zawiera znak `"` albo `\`,
+wpisz przed nim `\` (np. `ab\"cd`). Zapisz (Ctrl+S).
 
 **b) `ustawienia.json`** (w `C:\Users\<Ty>\StykPoczta\`):
 - `powiadom_email` – Twój adres (np. Gmail), na który mają przychodzić szkice, rozmowy i podsumowania. **Obowiązkowe.**
@@ -54,8 +66,8 @@ Wszystko z `[DO UZUPEŁNIENIA]` Claude pomija, więc pytania o cenę zawsze traf
 
 ## Krok 3. Zaloguj Claude Code (raz)
 
-W tym samym oknie PowerShell wpisz `claude` i Enter. Otworzy się przeglądarka: zaloguj się kontem z subskrypcją Claude.
-Gdy w PowerShell pojawi się okno Claude, wpisz `/exit` i Enter.
+W folderze `C:\Users\<Ty>\StykPoczta` kliknij dwa razy **LOGOWANIE.cmd**. Otworzy się przeglądarka: zaloguj się kontem z subskrypcją Claude.
+Gdy w czarnym oknie pojawi się Claude, wpisz `/exit`, Enter, i zamknij okno.
 
 ## Krok 4. Test
 
@@ -63,6 +75,8 @@ Otwórz folder `C:\Users\<Ty>\StykPoczta` (instalator sam go otworzy) i kliknij 
 
 Powinno wyjść: każde konto `IMAP … OK`, `Claude Code: OK`, `Mail testowy … wysłany`, na końcu `WYNIK: wszystko działa`.
 Sprawdź, czy mail testowy dotarł na Twój adres (zajrzyj też do Spamu i oznacz „To nie spam”).
+W Gmailu dodaj filtr, żeby powiadomienia nigdy nie trafiały do spamu: w wyszukiwarce Gmaila wpisz `subject:"[Styk"`,
+kliknij ikonę filtrów (suwaki) → „Utwórz filtr” → zaznacz „Nigdy nie wysyłaj do spamu” → „Utwórz filtr”.
 
 Gotowe. Od teraz wszystko dzieje się samo o 8, 11, 14, 17 i 20.
 
@@ -96,7 +110,8 @@ Wklej ponownie linijkę z kroku 1. Twoje pliki (hasła, ustawienia, oferta, hist
 ## Gdy coś nie działa
 
 - Dziennik: `C:\Users\<Ty>\StykPoczta\logi\` (plik z bieżącym miesiącem). Jest tam każdy przebieg i każdy błąd.
-- „Claude: błąd … login / authentication” – wpisz `claude` w PowerShell i zaloguj się ponownie.
+- „Claude: błąd … login / authentication” – kliknij LOGOWANIE.cmd i zaloguj się ponownie.
+- „BŁĄD w pliku JSON … linia N” – w `ustawienia.json` albo `konta.json` brakuje przecinka lub cudzysłowu w tej linii.
 - Zadanie nie startuje – Start → „Harmonogram zadań” → Biblioteka → „StykPoczta”: kolumna „Wynik ostatniego uruchomienia”.
   Prawy klik → „Uruchom” odpala ręcznie.
 - Wyłączenie: w Harmonogramie prawy klik na „StykPoczta” → „Wyłącz”.

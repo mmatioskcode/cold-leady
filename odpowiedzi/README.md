@@ -20,10 +20,19 @@ dodawałoby ryzyko, że GitHub nie zobaczy odpowiedzi w INBOX (gdy przekierowani
 4. Każda nowa wiadomość → `claude -p` **bez narzędzi** (`--tools ""`, bez MCP, `dontAsk`), prompt systemowy = `prompt.md` + `szablony.md`
    + `oferta.md`, wynik w JSON wg schematu (`--json-schema`). Decyzja: odpowiedz / szkic / umow / eskaluj / brak.
 5. Twarde zasady w Pythonie (niezależne od Claude): odbiorca = nadawca wiadomości (Reply-To tylko w tej samej domenie), nadawca = alias,
-   na który przyszła; auto-odpowiedź tylko bez kwot, linków spoza `dozwolone_linki`, załączników klienta, nawiasów/placeholderów,
-   do 1200 znaków, maks. 25 na przebieg; `chce_demo`/`rodo_skarga`/`inne_wazne` nigdy automatycznie; `umow` tylko w wolnym terminie;
-   stykcompany.pl nigdy nie wysyła. Kopia odpowiedzi trafia do folderu „Wysłane” konta (nie do „Cold-wyslane”).
-6. Przerwana wysyłka (status `wysylanie`) nie jest ponawiana – idzie do Mateusza do sprawdzenia. Błąd Claude 3 razy → do Mateusza.
+   na który przyszła; odpowiedź bez cytatu (nic od obcej osoby nie wychodzi z naszej domeny). Automatycznie wychodzi tylko odpowiedź
+   w kategorii zainteresowany/pytanie/rozmowa na mail, którego References wskazują nasz cold mail (księga „Cold-wyslane”, czytana
+   readonly) albo naszą wcześniejszą odpowiedź; bez słów odmowy/wypisu (ten sam WYPIS_RE co w wysylka.py), kwot (zł/EUR/słownie),
+   linków spoza `dozwolone_linki`, obcych adresów e-mail, załączników klienta, nawiasów/placeholderów, do 1200 znaków, maks. 25 na przebieg.
+   Odmowa/wypis/autoodpowiedź/spam → nic; RODO/skarga → zawsze do Mateusza; `umow` tylko w wolnym terminie (bez świąt), zmiana terminu
+   = to samo wydarzenie .ics (UID, SEQUENCE). Kilka maili od jednej osoby w przebiegu → obsługiwany najnowszy; nowa wiadomość unieważnia
+   czekający szkic. stykcompany.pl nigdy nie wysyła. Kopia odpowiedzi trafia do „Wysłanych” konta (nie do „Cold-wyslane”).
+6. Wysyłka przerwana w niepewnym miejscu (status `wysylanie`) nie jest ponawiana – idzie do Mateusza do sprawdzenia; błąd SMTP, który na
+   pewno oznacza brak wysyłki (logowanie, odmowa adresata, brak połączenia), jest ponawiany w następnym przebiegu. Błąd Claude 3 razy → do Mateusza.
+   Przy pierwszym starcie kursor IMAP = najwyższy istniejący UID, zaczytane tylko ostatnie `start_od_dni` dni.
+7. Claude Code: `claude -p` bez narzędzi (zostaje tylko StructuredOutput), `--setting-sources ""`, `--disable-slash-commands`,
+   `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` – prywatna konfiguracja Mateusza nie wpływa na decyzje.
+   `--bare` odpada, bo nie działa z logowaniem subskrypcją.
 
 ## Pliki
 - `obsluga.py` – program (sama biblioteka standardowa Pythona 3.9+, bez pip).

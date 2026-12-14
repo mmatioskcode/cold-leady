@@ -17,11 +17,21 @@ class Skrzynki:
         self.foldery = {}           # (login, folder) -> list[(uid, raw)]
         self.wyslane = []           # (login, msg)
         self.dopisane = []          # (login, folder)
-        self.zapisy_inbox = 0
+        self.stare = set()          # (login, folder, uid) – starsze niż start_od_dni (SINCE ich nie zwraca)
+        self.smtp_blad = None
 
-    def dodaj(self, login, raw, folder="INBOX"):
+    def dodaj(self, login, raw, folder="INBOX", stara=False):
         lst = self.foldery.setdefault((login, folder), [])
         lst.append((len(lst) + 1, raw))
+        if stara:
+            self.stare.add((login, folder, len(lst)))
+
+    def cold(self, login, do, mid):
+        """Nasz cold mail w księdze „Cold-wyslane”."""
+        m = EmailMessage()
+        m["From"], m["To"], m["Subject"], m["Message-ID"] = login, do, "Strona", mid
+        m.set_content("cold")
+        self.dodaj(login, m.as_bytes(), folder="Cold-wyslane")
 
     def imap(self, k):
         return FakeIMAP(self, k["login"])
@@ -31,6 +41,8 @@ class Skrzynki:
 
         class S:
             def send_message(self, m):
+                if sk.smtp_blad:
+                    raise sk.smtp_blad
                 sk.wyslane.append((k["login"], m))
                 # Mateusz dostaje powiadomienie – nic więcej
         return S()
@@ -57,12 +69,15 @@ class FakeIMAP:
             q = a[-1]
             if q.startswith("UID"):
                 od = int(q.split()[1].split(":")[0])
-                return "OK", [" ".join(str(u) for u, _ in lst if u >= od).encode()]
+                wyn = [u for u, _ in lst if u >= od] or ([lst[-1][0]] if lst else [])   # jak prawdziwy serwer: n:* zwraca ostatni
+                return "OK", [" ".join(str(u) for u in wyn).encode()]
+            if q.startswith("SINCE"):
+                return "OK", [" ".join(str(u) for u, _ in lst if (self.login, self.folder, u) not in self.sk.stare).encode()]
             return "OK", [" ".join(str(u) for u, _ in lst).encode()]
         if cmd == "FETCH":
             assert "PEEK" in a[1]
-            raw = dict(lst)[int(a[0])]
-            return "OK", [(b"x", raw), b")"]
+            d = dict(lst)
+            return "OK", [x for u in a[0].split(",") for x in ((b"x", d[int(u)]), b")")]
 
     def append(self, folder, flagi, data, raw):
         assert folder.strip('"') != "Cold-wyslane"
@@ -102,6 +117,13 @@ def o(tmp_path, monkeypatch):
     return obsluga
 
 
+def odp(sk, login, od, do, temat, tekst, **h):
+    """Odpowiedź klienta na nasz cold mail (z References do maila z księgi)."""
+    mid = email.utils.make_msgid(domain=do.split("@")[1])
+    sk.cold(login, email.utils.parseaddr(od)[1], mid)
+    return mail(od, do, temat, tekst, refs=mid, **h)
+
+
 def runner_z(decyzje):
     wywolania = []
 
@@ -129,6 +151,7 @@ def do_mateusza(sk):
 
 def test_prosta_odpowiedz_z_wlasciwego_adresu_w_watku(o):
     sk = Skrzynki()
+    sk.cold("kontakt@getstykcompany.pl", "jan@klient.pl", "<m1@hellostykcompany.pl>")
     sk.dodaj("kontakt@getstykcompany.pl", mail("Jan <jan@klient.pl>", "kontakt@hellostykcompany.pl", "Re: Strona dla firmy",
                                                "Tak, chętnie.\n\nW dniu pon napisał:\n> stary mail", refs="<m1@hellostykcompany.pl>"))
     r = runner_z({"chętnie": {"kategoria": "zainteresowany", "akcja": "odpowiedz", "tresc": "Dzień dobry,\n\ndziękuję. Jakie usługi?", "notatka": "n"}})
@@ -138,7 +161,7 @@ def test_prosta_odpowiedz_z_wlasciwego_adresu_w_watku(o):
     assert "kontakt@hellostykcompany.pl" in m[0]["From"]
     assert m[0]["Subject"] == "Re: Strona dla firmy"
     assert m[0]["In-Reply-To"].startswith("<") and "<m1@hellostykcompany.pl>" in m[0]["References"]
-    assert "Mateusz Lech" in m[0].get_content()
+    assert "Mateusz Lech" in m[0].get_content() and "stary mail" not in m[0].get_content() and "chętnie" not in m[0].get_content()
     assert ("kontakt@getstykcompany.pl", "Sent") in sk.dopisane
     assert "stary mail" not in r.wywolania[0]["wiadomosc"]["tekst"]
     # drugi przebieg: nic nowego, nic drugi raz
@@ -149,9 +172,9 @@ def test_prosta_odpowiedz_z_wlasciwego_adresu_w_watku(o):
 def test_cena_link_i_demo_ida_do_szkicu_i_zatwierdzenie_ok(o):
     sk = Skrzynki()
     L = "kontakt@getstykcompany.pl"
-    sk.dodaj(L, mail("a@a.pl", L, "Re: x", "ile kosztuje?"))
-    sk.dodaj(L, mail("b@b.pl", L, "Re: x", "dajcie link"))
-    sk.dodaj(L, mail("c@c.pl", L, "Re: x", "chcę demo, logo w załączniku"))
+    sk.dodaj(L, odp(sk, L, "a@a.pl", L, "Re: x", "ile kosztuje?"))
+    sk.dodaj(L, odp(sk, L, "b@b.pl", L, "Re: x", "dajcie link"))
+    sk.dodaj(L, odp(sk, L, "c@c.pl", L, "Re: x", "chcę demo, logo w załączniku"))
     r = runner_z({"kosztuje": {"kategoria": "pytanie", "akcja": "odpowiedz", "tresc": "Dzień dobry, strona kosztuje 1500 zł.", "notatka": ""},
                   "link": {"kategoria": "pytanie", "akcja": "odpowiedz", "tresc": "Zobacz https://zla-strona.pl/x", "notatka": ""},
                   "demo": {"kategoria": "chce_demo", "akcja": "odpowiedz", "tresc": "Przygotuję demo.", "notatka": ""}})
@@ -161,7 +184,7 @@ def test_cena_link_i_demo_ida_do_szkicu_i_zatwierdzenie_ok(o):
     assert len(pow_) == 3 and all("[Styk #" in p["Subject"] for p in pow_)
     # Mateusz odpisuje OK na szkic nr 1 (cena)
     p1 = next(p for p in pow_ if "#1]" in p["Subject"])
-    sk.dodaj(L, mail(MATEUSZ, L, "Re: " + str(p1["Subject"]), "OK\n\nW dniu ... napisał:\n> szkic", refs=p1["Message-ID"]))
+    sk.dodaj(L, mail(MATEUSZ, L, "Re: " + str(p1["Subject"]), "OK\n\nW dniu pon., 15 gru 2026 o 10:00 Styk – poczta <kontakt@getstykcompany.pl>\nnapisał(a):\n> szkic", refs=p1["Message-ID"]))
     # ktoś obcy podszywa się pod zatwierdzenie (bez właściwego Message-ID) – ignorujemy
     sk.dodaj(L, mail(MATEUSZ, L, "Re: [Styk #2] Szkic", "OK", refs="<obcy@x>"))
     o.przebieg(sk.smtp, sk.imap, r)
@@ -173,7 +196,7 @@ def test_cena_link_i_demo_ida_do_szkicu_i_zatwierdzenie_ok(o):
 def test_poprawka_szkicu_i_odrzucenie(o):
     sk = Skrzynki()
     L = "kontakt@trystykcompany.pl"
-    sk.dodaj(L, mail("d@d.pl", L, "Re: y", "chcę demo"))
+    sk.dodaj(L, odp(sk, L, "d@d.pl", L, "Re: y", "chcę demo"))
     r = runner_z({"chcę demo": {"kategoria": "chce_demo", "akcja": "szkic", "tresc": "Przygotuję demo w 5 dni.", "notatka": ""},
                   "napisz 3 dni": {"kategoria": "chce_demo", "akcja": "szkic", "tresc": "Przygotuję demo w 3 dni.", "notatka": "zmiana"}})
     o.przebieg(sk.smtp, sk.imap, r)
@@ -193,8 +216,8 @@ def test_poprawka_szkicu_i_odrzucenie(o):
 def test_umowienie_rozmowy_z_ics_i_zly_termin(o):
     sk = Skrzynki()
     L = "kontakt@getstykcompany.pl"
-    sk.dodaj(L, mail("e@e.pl", L, "Re: z", "pasuje termin, tel 600100200"))
-    sk.dodaj(L, mail("f@f.pl", L, "Re: z", "może o 3 w nocy"))
+    sk.dodaj(L, odp(sk, L, "e@e.pl", L, "Re: z", "pasuje termin, tel 600100200"))
+    sk.dodaj(L, odp(sk, L, "f@f.pl", L, "Re: z", "może o 3 w nocy"))
     r = runner_z({"pasuje": {"kategoria": "rozmowa", "akcja": "umow", "termin": "PIERWSZY", "telefon": "600100200",
                              "tresc": "Potwierdzam rozmowę.", "notatka": "", "firma": "Firma E"},
                   "w nocy": {"kategoria": "rozmowa", "akcja": "umow", "termin": "2020-01-01 03:00", "tresc": "Potwierdzam.", "notatka": ""}})
@@ -227,8 +250,8 @@ def test_pomijane_bez_claude(o):
 def test_skarga_eskalacja_i_reply_to_obcej_domeny(o):
     sk = Skrzynki()
     L = "kontakt@getstykcompany.pl"
-    sk.dodaj(L, mail("j@j.pl", L, "Re: x", "skąd macie mój adres? RODO"))
-    sk.dodaj(L, mail("k@k.pl", L, "Re: x", "tak, interesuje", Reply_To="ofiara@inna.pl"))
+    sk.dodaj(L, odp(sk, L, "j@j.pl", L, "Re: x", "skąd macie mój adres? RODO"))
+    sk.dodaj(L, odp(sk, L, "k@k.pl", L, "Re: x", "tak, interesuje", Reply_To="ofiara@inna.pl"))
     r = runner_z({"RODO": {"kategoria": "rodo_skarga", "akcja": "odpowiedz", "tresc": "Mamy z CEIDG", "notatka": "skarga"},
                   "interesuje": {"kategoria": "zainteresowany", "akcja": "odpowiedz", "tresc": "Dziękuję, jakie usługi?", "notatka": ""}})
     o.przebieg(sk.smtp, sk.imap, r)
@@ -240,7 +263,7 @@ def test_skarga_eskalacja_i_reply_to_obcej_domeny(o):
 def test_blad_claude_ponawia_a_po_3_probach_eskaluje(o):
     sk = Skrzynki()
     L = "kontakt@getstykcompany.pl"
-    sk.dodaj(L, mail("l@l.pl", L, "Re: x", "pytanie"))
+    sk.dodaj(L, odp(sk, L, "l@l.pl", L, "Re: x", "pytanie"))
     for i in range(3):
         o.przebieg(sk.smtp, sk.imap, lambda d: None)
     assert any("Do Ciebie" in p["Subject"] for p in do_mateusza(sk))
@@ -267,10 +290,105 @@ def test_rozdziel_html_i_cytat(o):
 def test_powod_szkicu(o):
     u = o.ustawienia()
     u["dozwolone_linki"] = ["https://stykcompany.pl"]
-    w = {"zalaczniki": "[]"}
+    w = {"zalaczniki": "[]", "tekst": "tak", "nasz_adres": "kontakt@getstykcompany.pl"}
     ok = {"kategoria": "pytanie", "tresc": "Dzień dobry, demo jest bezpłatne. Proszę pisać na kontakt@getstykcompany.pl."}
     assert o.powod_szkicu(ok, w, u) is None
     assert o.powod_szkicu(dict(ok, tresc="Zobacz stykcompany.pl/realizacje"), w, u) is None
     assert o.powod_szkicu(dict(ok, tresc="Zobacz inna.pl"), w, u)
     assert o.powod_szkicu(dict(ok, tresc="To 2 tys. netto"), w, u)
     assert o.powod_szkicu(dict(ok, tresc="Demo w [X] dni"), w, u)
+
+
+def test_crlf_w_temacie_nie_blokuje_systemu(o):
+    sk = Skrzynki()
+    L = "kontakt@getstykcompany.pl"
+    sk.dodaj(L, odp(sk, L, "m@m.pl", L, "=?utf-8?q?Re=3A_x=0D=0ABcc=3A_y=40y=2Epl?=", "chcę demo"))
+    r = runner_z({"chcę demo": {"kategoria": "chce_demo", "akcja": "szkic", "tresc": "Przygotuję demo.", "notatka": ""}})
+    o.przebieg(sk.smtp, sk.imap, r)
+    assert any("#1]" in p["Subject"] and "\n" not in p["Subject"] for p in do_mateusza(sk))
+    sk.dodaj(L, odp(sk, L, "n@n.pl", L, "Re: x", "tak, chętnie"))
+    r2 = runner_z({"chętnie": {"kategoria": "zainteresowany", "akcja": "odpowiedz", "tresc": "Dzień dobry, jakie usługi?", "notatka": ""}})
+    o.przebieg(sk.smtp, sk.imap, r2)
+    assert len(do_klienta(sk, "n@n.pl")) == 1
+
+
+def test_pierwszy_start_nie_czyta_starej_historii(o):
+    sk = Skrzynki()
+    L = "kontakt@getstykcompany.pl"
+    for i in range(3):
+        sk.dodaj(L, odp(sk, L, f"stary{i}@s.pl", L, "Re: x", "tak, chętnie"), stara=True)
+    r = runner_z({})
+    o.przebieg(sk.smtp, sk.imap, r)
+    o.przebieg(sk.smtp, sk.imap, r)
+    assert r.wywolania == []
+    sk.dodaj(L, odp(sk, L, "nowy@s.pl", L, "Re: x", "tak, chętnie"))
+    o.przebieg(sk.smtp, sk.imap, r)
+    assert [w["wiadomosc"]["od"] for w in r.wywolania] == ["nowy@s.pl"]
+
+
+def test_ok_z_komentarzem_to_poprawka_nie_wysylka(o):
+    sk = Skrzynki()
+    L = "kontakt@getstykcompany.pl"
+    sk.dodaj(L, odp(sk, L, "p@p.pl", L, "Re: x", "chcę demo"))
+    r = runner_z({"chcę demo": {"kategoria": "chce_demo", "akcja": "szkic", "tresc": "Demo za 5 dni.", "notatka": ""},
+                  "bez ceny": {"kategoria": "chce_demo", "akcja": "szkic", "tresc": "Demo wkrótce.", "notatka": ""}})
+    o.przebieg(sk.smtp, sk.imap, r)
+    p1 = do_mateusza(sk)[-1]
+    sk.dodaj(L, mail(MATEUSZ, L, "Re: " + str(p1["Subject"]), "OK, ale bez ceny", refs=p1["Message-ID"]))
+    o.przebieg(sk.smtp, sk.imap, r)
+    assert not do_klienta(sk, "p@p.pl") and "#2]" in do_mateusza(sk)[-1]["Subject"]
+
+
+def test_odmowa_i_wypis_nigdy_automatycznie(o):
+    sk = Skrzynki()
+    L = "kontakt@getstykcompany.pl"
+    sk.dodaj(L, odp(sk, L, "q@q.pl", L, "Re: x", "Nie jesteśmy zainteresowani"))
+    sk.dodaj(L, odp(sk, L, "r@r.pl", L, "Re: x", "Stop, nie piszcie. Ale ile to kosztuje?"))
+    r = runner_z({"Nie jesteśmy": {"kategoria": "odmowa", "akcja": "odpowiedz", "tresc": "Szkoda, a może jednak?", "notatka": ""},
+                  "Stop": {"kategoria": "pytanie", "akcja": "odpowiedz", "tresc": "Dzień dobry, wyślę szczegóły.", "notatka": ""}})
+    o.przebieg(sk.smtp, sk.imap, r)
+    assert not do_klienta(sk, "q@q.pl") and not do_klienta(sk, "r@r.pl")
+
+
+def test_dwie_wiadomosci_od_jednej_osoby_jedna_odpowiedz(o):
+    sk = Skrzynki()
+    L = "kontakt@getstykcompany.pl"
+    sk.dodaj(L, odp(sk, L, "s@s.pl", L, "Re: x", "tak, chętnie"))
+    sk.dodaj(L, odp(sk, L, "s@s.pl", L, "Re: x", "i jeszcze: chętnie porozmawiam"))
+    r = runner_z({"chętnie": {"kategoria": "zainteresowany", "akcja": "odpowiedz", "tresc": "Dzień dobry, jakie usługi?", "notatka": ""}})
+    o.przebieg(sk.smtp, sk.imap, r)
+    assert len(do_klienta(sk, "s@s.pl")) == 1 and len(r.wywolania) == 1
+    assert r.wywolania[0]["historia_rozmowy"]           # starsza wiadomość jest w historii
+
+
+def test_mail_bez_powiazania_z_naszym_idzie_do_szkicu(o):
+    sk = Skrzynki()
+    L = "kontakt@getstykcompany.pl"
+    sk.dodaj(L, mail("ofiara@firma.pl", L, "Re: x", "Tak, chętnie https://phish.example/login"))
+    r = runner_z({"chętnie": {"kategoria": "zainteresowany", "akcja": "odpowiedz", "tresc": "Dzień dobry, dziękuję.", "notatka": ""}})
+    o.przebieg(sk.smtp, sk.imap, r)
+    assert not do_klienta(sk, "ofiara@firma.pl")
+    assert all("phish" not in m.get_content() for _, m in sk.wyslane if m["To"] != MATEUSZ)
+
+
+def test_blad_smtp_przy_zatwierdzeniu_zostawia_ok_do_ponowienia(o):
+    import smtplib
+    sk = Skrzynki()
+    L = "kontakt@getstykcompany.pl"
+    sk.dodaj(L, odp(sk, L, "t@t.pl", L, "Re: x", "chcę demo"))
+    r = runner_z({"chcę demo": {"kategoria": "chce_demo", "akcja": "szkic", "tresc": "Demo wkrótce.", "notatka": ""}})
+    o.przebieg(sk.smtp, sk.imap, r)
+    p1 = do_mateusza(sk)[-1]
+    sk.dodaj(L, mail(MATEUSZ, L, "Re: " + str(p1["Subject"]), "ok", refs=p1["Message-ID"]))
+    sk.smtp_blad = smtplib.SMTPAuthenticationError(535, b"zle haslo")
+    o.przebieg(sk.smtp, sk.imap, r)
+    assert not do_klienta(sk, "t@t.pl")
+    sk.smtp_blad = None
+    o.przebieg(sk.smtp, sk.imap, r)
+    assert len(do_klienta(sk, "t@t.pl")) == 1
+
+
+def test_swieta_bez_terminow(o):
+    import datetime as dt
+    assert dt.date(2026, 12, 24) in o.swieta(2026) and dt.date(2027, 3, 29) in o.swieta(2027)   # Wigilia, Poniedziałek Wielkanocny
+    assert "\r\n " in o.zawin("SUMMARY:" + "ą" * 60)
