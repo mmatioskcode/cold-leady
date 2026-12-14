@@ -33,14 +33,15 @@ class Zbieracz:
 
 class Skrzynki:
     """Udawany serwer IMAP: konto -> folder -> lista surowych wiadomości."""
-    def __init__(self):
+    def __init__(self, dovecot=False):
         self.f = {}
         self.awaria = set()
+        self.dovecot = dovecot
 
     def __call__(self, konto):
         if konto["login"] in self.awaria:
             raise OSError("IMAP niedostępny")
-        return FakeIMAP(self, konto["login"])
+        return (FakeDovecot if self.dovecot else FakeIMAP)(self, konto["login"])
 
 
 class FakeIMAP:
@@ -48,11 +49,14 @@ class FakeIMAP:
         self.s, self.k, self.sel = s, k, None
         self.s.f.setdefault(k, {"INBOX": [], "Junk": []})
 
+    def namespace(self):
+        return "OK", [b'(("" "/")) NIL NIL']
+
     def list(self):
         return "OK", [f'(\\HasNoChildren) "/" "{n}"'.encode() for n in self.s.f[self.k]]
 
     def create(self, n):
-        self.s.f[self.k].setdefault(n, [])
+        self.s.f[self.k].setdefault(n.strip('"'), [])
         return "OK", [b""]
 
     def select(self, n, readonly=False):
@@ -74,11 +78,34 @@ class FakeIMAP:
         return "OK", [(b"x", msgs[int(u) - 1]) for u in a[0].split(",")]
 
     def append(self, folder, flags, t, raw):
-        self.s.f[self.k].setdefault(folder, []).append(raw)
+        folder = folder.strip('"')
+        if folder not in self.s.f[self.k]:
+            return "NO", [b"[TRYCREATE] Mailbox doesn't exist"]
+        self.s.f[self.k][folder].append(raw)
         return "OK", [b""]
 
     def logout(self):
         pass
+
+
+class FakeDovecot(FakeIMAP):
+    """Dovecot jak na Hostido/domena.pl: przestrzeń „INBOX.” z separatorem „.”, spam w INBOX.spam, nazwy bez cudzysłowów."""
+    def __init__(self, s, k):
+        self.s, self.k, self.sel = s, k, None
+        self.s.f.setdefault(k, {"INBOX": [], "INBOX.spam": [], "INBOX.Sent": [], "INBOX.Drafts": []})
+
+    def namespace(self):
+        return "OK", [b'(("INBOX." ".")) NIL NIL']
+
+    def list(self):
+        fl = {"INBOX.spam": "\\Junk ", "INBOX.Sent": "\\Sent "}
+        return "OK", [f'({fl.get(n, "")}\\HasNoChildren) "." {n}'.encode() for n in self.s.f[self.k]]
+
+    def create(self, n):
+        n = n.strip('"')
+        if not n.startswith("INBOX."):                 # poza przestrzenią „INBOX.” Dovecot odmawia
+            return "NO", [b"[CANNOT] Invalid mailbox name"]
+        return super().create(n)
 
 
 def wolny_port():
@@ -432,3 +459,80 @@ def test_bez_stopki_wysyla_bez_podpisu(S, monkeypatch):
     assert S.zb.maile
     tresc = S.zb.maile[0].get_body(("plain",)).get_content()
     assert "\n-- \n" not in tresc and "demo" in tresc
+
+
+# ---------------- Dovecot (Hostido / domena.pl) i serwer per konto ----------------
+def test_foldery_z_list_dovecota(S):
+    class L:
+        def namespace(self):
+            return "OK", [b'(("INBOX." ".")) NIL NIL']
+
+        def list(self):
+            return "OK", [b'(\\HasChildren \\Noselect) "." INBOX.Archiwum', b'(\\HasNoChildren) "." INBOX',
+                          b'(\\HasNoChildren \\Junk) "." INBOX.spam', b'(\\HasNoChildren \\Sent) "." INBOX.Sent',
+                          b'(\\HasNoChildren) "." "INBOX.Elementy usuni&ARk-te"']
+    assert S.w.foldery(L()) == (["INBOX", "INBOX.spam"], "INBOX.Cold-wyslane")
+    class Z(L):
+        def namespace(self):
+            return "OK", [b'(("" "/")) NIL NIL']
+
+        def list(self):
+            return "OK", [b'(\\HasNoChildren) "/" "INBOX"', b'(\\HasNoChildren) "/" "Junk"', b'(\\HasNoChildren) "/" "Cold-wyslane"']
+    assert S.w.foldery(Z()) == (["INBOX", "Junk"], "Cold-wyslane")
+
+
+def test_dovecot_ksiega_spam_i_cofniety_stan(S):
+    S.imap.dovecot = True
+    zapisz_leady(S.wej, "10__dv.csv", [{"email": f"firma{i}@example.pl", "firma": f"Firma {i}"} for i in range(30)])
+    S.run(PON, 7)
+    kopia = os.path.join(os.path.dirname(S.stan), "kopia.db")
+    shutil.copy(os.path.join(S.stan, "wysylka.db"), kopia)
+    S.dzien(PON)
+    assert len(S.zb.maile) == 15
+    K = "kontakt@getstykcompany.pl"
+    assert "Cold-wyslane" not in S.imap.f[K] and len(S.imap.f[K]["INBOX.Cold-wyslane"]) == 10   # 2 domeny tego konta x 5
+    m = next(m for m in S.zb.maile if m["From"].addresses[0].addr_spec in KONTA[0]["nadawcy"])
+    r = EmailMessage()
+    r["From"], r["To"], r["Subject"], r["In-Reply-To"] = m["To"], m["From"], "Re: " + m["Subject"], m["Message-ID"]
+    r.set_content("Dzień dobry, proszę o demo.")
+    S.imap.f[K]["INBOX.spam"].append(r.as_bytes())        # odpowiedź wpadła do spamu Dovecota
+    shutil.copy(kopia, os.path.join(S.stan, "wysylka.db"))  # stan cofnięty: księga w INBOX.Cold-wyslane musi to uratować
+    d = PON
+    for _ in range(8):
+        d = nastepny_roboczy(S.w, d)
+        S.dzien(d)
+    ile = Counter(x["To"] for x in S.zb.maile if "In-Reply-To" not in x)
+    assert max(ile.values()) == 1, "drugi mail 1 mimo księgi w INBOX.Cold-wyslane"
+    assert Counter(x["To"] for x in S.zb.maile)[m["To"]] == 1, "odpowiedź ze spamu nie zatrzymała sekwencji"
+
+
+def test_serwer_per_konto_i_brak_serwera(S, monkeypatch):
+    konta = [{"login": "kontakt@getstykcompany.pl", "haslo": "x", "nadawcy": ["kontakt@getstykcompany.pl"]},
+             {"login": "kontakt@trystykcompany.pl", "haslo": "x", "nadawcy": ["kontakt@trystykcompany.pl"],
+              "imap_host": "imap.domena.test", "smtp_host": "smtp.domena.test", "smtp_port": 587}]
+    monkeypatch.setenv("KONTA_JSON", json.dumps(konta))
+    with pytest.raises(SystemExit):                       # pierwsze konto bez serwera i bez SMTP_HOST/IMAP_HOST
+        S.w.main(now=lambda: dt.datetime(2026, 12, 14, 7, tzinfo=PL))
+    monkeypatch.setattr(S.w, "SMTP_HOST", "smtp.hostido.test")
+    monkeypatch.setattr(S.w, "IMAP_HOST", "imap.hostido.test")
+    hosty = []
+
+    class Stop(Exception):
+        pass
+
+    def imap(host, port, **kw):
+        hosty.append(("imap", host, port)); raise Stop
+
+    def smtp(host, port, **kw):
+        hosty.append(("smtp", host, port)); raise Stop
+    monkeypatch.setattr(S.w.imaplib, "IMAP4_SSL", imap)
+    monkeypatch.setattr(S.w.smtplib, "SMTP_SSL", smtp)
+    for k in konta:
+        with pytest.raises(Stop):
+            S.w.polacz_imap(k, None)
+    kk = S.w.Konta(konta)
+    for k in konta:
+        with pytest.raises(Stop):
+            kk._smtp(k["login"])
+    assert hosty == [("imap", "imap.hostido.test", 993), ("imap", "imap.domena.test", 993),
+                     ("smtp", "smtp.hostido.test", 465), ("smtp", "smtp.domena.test", 587)]

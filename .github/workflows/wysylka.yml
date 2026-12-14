@@ -1,13 +1,13 @@
 name: Wysyłka
 
-# Cold maile StykCompany z kont OVH (SMTP/IMAP). Plik idzie do .github/workflows/, skrypt do wysylka/.
+# Cold maile StykCompany z własnych skrzynek (SMTP/IMAP: Hostido, domena.pl lub inny serwer). Plik idzie do .github/workflows/, skrypt do wysylka/.
 # Repo jest PUBLICZNE, więc:
 #   - log i podsumowanie zawierają tylko liczby,
 #   - stan (kto dostał który mail, odpowiedzi, wypisani) jest szyfrowany hasłem LEADY_HASLO przed zapisem w cache i w kopii,
 #   - hasła kont tylko w sekrecie KONTA_JSON (maskowane w logu).
 # Bezpieczniki: harmonogram działa na sucho, dopóki zmienna repo TRYB_HARMONOGRAM != produkcja;
 # produkcja tylko przy WYSYLKA_WLACZONA=tak i stopce bez [..]; brak stanu = brak wysyłki (poza ręcznym pierwszym startem).
-# Trwała księga wysłanych maili leży w skrzynkach OVH (folder Cold-wyslane), więc cofnięty stan nie powoduje drugiego maila 1.
+# Trwała księga wysłanych maili leży w skrzynkach nadawców (folder Cold-wyslane, w Dovecocie INBOX.Cold-wyslane), więc cofnięty stan nie powoduje drugiego maila 1.
 on:
   schedule:
     - cron: '7,37 6-15 * * 1-5'     # co 30 min, ok. 7:00–16:30 czasu PL zimą (8–17:30 latem); skrypt sam pilnuje okna 8–16 i świąt
@@ -132,8 +132,8 @@ jobs:
           WZNOW: ${{ inputs.wznow }}
           CEL_NOWYCH: ${{ vars.CEL_NOWYCH || '500' }}
           LIMIT_DOMENA: ${{ vars.LIMIT_DOMENA || '35' }}
-          SMTP_HOST: ${{ vars.SMTP_HOST || 'smtp.mail.ovh.net' }}
-          IMAP_HOST: ${{ vars.IMAP_HOST || 'imap.mail.ovh.net' }}
+          SMTP_HOST: ${{ vars.SMTP_HOST }}
+          IMAP_HOST: ${{ vars.IMAP_HOST }}
           NADAWCA_NAZWA: ${{ vars.NADAWCA_NAZWA || 'Mateusz Lech' }}
         run: python wysylka/wysylka.py
       - name: Zaszyfruj stan (tylko po udanym przebiegu produkcyjnym)
