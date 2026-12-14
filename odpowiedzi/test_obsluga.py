@@ -1,0 +1,276 @@
+"""Testy obsługi odpowiedzi na atrapie IMAP/SMTP i atrapie Claude. Uruchom: python -m pytest -q odpowiedzi/test_obsluga.py"""
+import datetime as dt, email.utils, importlib, json, os, sys
+from email.message import EmailMessage
+from email.parser import BytesParser
+from email import policy
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+KONTA = [{"login": "kontakt@getstykcompany.pl", "haslo": "x", "nadawcy": ["kontakt@getstykcompany.pl", "kontakt@hellostykcompany.pl"]},
+         {"login": "kontakt@trystykcompany.pl", "haslo": "y", "nadawcy": ["kontakt@trystykcompany.pl"]}]
+MATEUSZ = "mateusz@example.com"
+
+
+class Skrzynki:
+    def __init__(self):
+        self.foldery = {}           # (login, folder) -> list[(uid, raw)]
+        self.wyslane = []           # (login, msg)
+        self.dopisane = []          # (login, folder)
+        self.zapisy_inbox = 0
+
+    def dodaj(self, login, raw, folder="INBOX"):
+        lst = self.foldery.setdefault((login, folder), [])
+        lst.append((len(lst) + 1, raw))
+
+    def imap(self, k):
+        return FakeIMAP(self, k["login"])
+
+    def smtp(self, k):
+        sk = self
+
+        class S:
+            def send_message(self, m):
+                sk.wyslane.append((k["login"], m))
+                # Mateusz dostaje powiadomienie – nic więcej
+        return S()
+
+
+class FakeIMAP:
+    def __init__(self, sk, login):
+        self.sk, self.login, self.folder = sk, login, None
+
+    def list(self):
+        return "OK", [b'(\\HasNoChildren) "/" "INBOX"', b'(\\HasNoChildren \\Junk) "/" "Junk"', b'(\\HasNoChildren \\Sent) "/" "Sent"']
+
+    def select(self, folder, readonly=False):
+        assert readonly, "skrzynki czytamy tylko w trybie readonly"
+        self.folder = folder.strip('"')
+        return "OK", [b"1"]
+
+    def response(self, k):
+        return k, [b"777"]
+
+    def uid(self, cmd, *a):
+        lst = self.sk.foldery.get((self.login, self.folder), [])
+        if cmd == "SEARCH":
+            q = a[-1]
+            if q.startswith("UID"):
+                od = int(q.split()[1].split(":")[0])
+                return "OK", [" ".join(str(u) for u, _ in lst if u >= od).encode()]
+            return "OK", [" ".join(str(u) for u, _ in lst).encode()]
+        if cmd == "FETCH":
+            assert "PEEK" in a[1]
+            raw = dict(lst)[int(a[0])]
+            return "OK", [(b"x", raw), b")"]
+
+    def append(self, folder, flagi, data, raw):
+        assert folder.strip('"') != "Cold-wyslane"
+        self.sk.dopisane.append((self.login, folder.strip('"')))
+        return "OK", []
+
+    def logout(self):
+        pass
+
+
+def mail(od, do, temat, tekst, mid=None, refs=None, **h):
+    m = EmailMessage()
+    m["From"], m["To"], m["Subject"] = od, do, temat
+    m["Date"] = email.utils.format_datetime(dt.datetime.now().astimezone())
+    m["Message-ID"] = mid or email.utils.make_msgid(domain="klient.pl")
+    if refs:
+        m["In-Reply-To"] = refs
+        m["References"] = refs
+    for k, v in h.items():
+        m[k.replace("_", "-")] = v
+    m.set_content(tekst)
+    return m.as_bytes()
+
+
+@pytest.fixture
+def o(tmp_path, monkeypatch):
+    monkeypatch.setenv("STYK_DOM", str(tmp_path / "dom"))
+    os.makedirs(tmp_path / "dom")
+    kp = tmp_path / "konta.json"
+    kp.write_text(json.dumps(KONTA))
+    monkeypatch.setenv("STYK_KONTA", str(kp))
+    (tmp_path / "dom" / "ustawienia.json").write_text(json.dumps({"powiadom_email": MATEUSZ, "podsumowanie_po_godzinie": 99,
+                                                                  "rozmowy": {"najwczesniej_za_godzin": 0, "dni_tygodnia": [1, 2, 3, 4, 5, 6, 7],
+                                                                              "od": "00:00", "do": "23:59", "dni_naprzod": 3}}))
+    import obsluga
+    importlib.reload(obsluga)
+    return obsluga
+
+
+def runner_z(decyzje):
+    wywolania = []
+
+    def r(dane):
+        wywolania.append(dane)
+        t = dane.get("polecenie_mateusza") or dane["wiadomosc"]["tekst"]
+        for klucz, d in decyzje.items():
+            if klucz in t:
+                d = dict(d)
+                if d.get("termin") == "PIERWSZY":
+                    d["termin"] = dane["wolne_terminy"][0]
+                return d
+        return {"kategoria": "spam_inne", "akcja": "brak", "tresc": "", "notatka": ""}
+    r.wywolania = wywolania
+    return r
+
+
+def do_klienta(sk, adr):
+    return [m for _, m in sk.wyslane if m["To"] == adr]
+
+
+def do_mateusza(sk):
+    return [m for _, m in sk.wyslane if m["To"] == MATEUSZ]
+
+
+def test_prosta_odpowiedz_z_wlasciwego_adresu_w_watku(o):
+    sk = Skrzynki()
+    sk.dodaj("kontakt@getstykcompany.pl", mail("Jan <jan@klient.pl>", "kontakt@hellostykcompany.pl", "Re: Strona dla firmy",
+                                               "Tak, chętnie.\n\nW dniu pon napisał:\n> stary mail", refs="<m1@hellostykcompany.pl>"))
+    r = runner_z({"chętnie": {"kategoria": "zainteresowany", "akcja": "odpowiedz", "tresc": "Dzień dobry,\n\ndziękuję. Jakie usługi?", "notatka": "n"}})
+    o.przebieg(sk.smtp, sk.imap, r)
+    m = do_klienta(sk, "jan@klient.pl")
+    assert len(m) == 1
+    assert "kontakt@hellostykcompany.pl" in m[0]["From"]
+    assert m[0]["Subject"] == "Re: Strona dla firmy"
+    assert m[0]["In-Reply-To"].startswith("<") and "<m1@hellostykcompany.pl>" in m[0]["References"]
+    assert "Mateusz Lech" in m[0].get_content()
+    assert ("kontakt@getstykcompany.pl", "Sent") in sk.dopisane
+    assert "stary mail" not in r.wywolania[0]["wiadomosc"]["tekst"]
+    # drugi przebieg: nic nowego, nic drugi raz
+    o.przebieg(sk.smtp, sk.imap, r)
+    assert len(do_klienta(sk, "jan@klient.pl")) == 1 and len(r.wywolania) == 1
+
+
+def test_cena_link_i_demo_ida_do_szkicu_i_zatwierdzenie_ok(o):
+    sk = Skrzynki()
+    L = "kontakt@getstykcompany.pl"
+    sk.dodaj(L, mail("a@a.pl", L, "Re: x", "ile kosztuje?"))
+    sk.dodaj(L, mail("b@b.pl", L, "Re: x", "dajcie link"))
+    sk.dodaj(L, mail("c@c.pl", L, "Re: x", "chcę demo, logo w załączniku"))
+    r = runner_z({"kosztuje": {"kategoria": "pytanie", "akcja": "odpowiedz", "tresc": "Dzień dobry, strona kosztuje 1500 zł.", "notatka": ""},
+                  "link": {"kategoria": "pytanie", "akcja": "odpowiedz", "tresc": "Zobacz https://zla-strona.pl/x", "notatka": ""},
+                  "demo": {"kategoria": "chce_demo", "akcja": "odpowiedz", "tresc": "Przygotuję demo.", "notatka": ""}})
+    o.przebieg(sk.smtp, sk.imap, r)
+    assert not do_klienta(sk, "a@a.pl") and not do_klienta(sk, "b@b.pl") and not do_klienta(sk, "c@c.pl")
+    pow_ = do_mateusza(sk)
+    assert len(pow_) == 3 and all("[Styk #" in p["Subject"] for p in pow_)
+    # Mateusz odpisuje OK na szkic nr 1 (cena)
+    p1 = next(p for p in pow_ if "#1]" in p["Subject"])
+    sk.dodaj(L, mail(MATEUSZ, L, "Re: " + str(p1["Subject"]), "OK\n\nW dniu ... napisał:\n> szkic", refs=p1["Message-ID"]))
+    # ktoś obcy podszywa się pod zatwierdzenie (bez właściwego Message-ID) – ignorujemy
+    sk.dodaj(L, mail(MATEUSZ, L, "Re: [Styk #2] Szkic", "OK", refs="<obcy@x>"))
+    o.przebieg(sk.smtp, sk.imap, r)
+    m = do_klienta(sk, "a@a.pl")
+    assert len(m) == 1 and "1500 zł" in m[0].get_content()
+    assert not do_klienta(sk, "b@b.pl")
+
+
+def test_poprawka_szkicu_i_odrzucenie(o):
+    sk = Skrzynki()
+    L = "kontakt@trystykcompany.pl"
+    sk.dodaj(L, mail("d@d.pl", L, "Re: y", "chcę demo"))
+    r = runner_z({"chcę demo": {"kategoria": "chce_demo", "akcja": "szkic", "tresc": "Przygotuję demo w 5 dni.", "notatka": ""},
+                  "napisz 3 dni": {"kategoria": "chce_demo", "akcja": "szkic", "tresc": "Przygotuję demo w 3 dni.", "notatka": "zmiana"}})
+    o.przebieg(sk.smtp, sk.imap, r)
+    p1 = do_mateusza(sk)[-1]
+    sk.dodaj(L, mail(MATEUSZ, L, "Re: " + str(p1["Subject"]), "napisz 3 dni zamiast 5", refs=p1["Message-ID"]))
+    o.przebieg(sk.smtp, sk.imap, r)
+    p2 = do_mateusza(sk)[-1]
+    assert "#2]" in p2["Subject"] and "3 dni" in p2.get_content()
+    assert not do_klienta(sk, "d@d.pl")
+    sk.dodaj(L, mail(MATEUSZ, L, "Re: " + str(p2["Subject"]), "nie", refs=p2["Message-ID"]))
+    o.przebieg(sk.smtp, sk.imap, r)
+    assert not do_klienta(sk, "d@d.pl")
+    db = o.baza()
+    assert {r["nr"]: r["status"] for r in db.execute("SELECT nr, status FROM szkice")} == {1: "zastapiony", 2: "odrzucony"}
+
+
+def test_umowienie_rozmowy_z_ics_i_zly_termin(o):
+    sk = Skrzynki()
+    L = "kontakt@getstykcompany.pl"
+    sk.dodaj(L, mail("e@e.pl", L, "Re: z", "pasuje termin, tel 600100200"))
+    sk.dodaj(L, mail("f@f.pl", L, "Re: z", "może o 3 w nocy"))
+    r = runner_z({"pasuje": {"kategoria": "rozmowa", "akcja": "umow", "termin": "PIERWSZY", "telefon": "600100200",
+                             "tresc": "Potwierdzam rozmowę.", "notatka": "", "firma": "Firma E"},
+                  "w nocy": {"kategoria": "rozmowa", "akcja": "umow", "termin": "2020-01-01 03:00", "tresc": "Potwierdzam.", "notatka": ""}})
+    o.przebieg(sk.smtp, sk.imap, r)
+    m = do_klienta(sk, "e@e.pl")
+    assert len(m) == 1 and any(p.get_content_type() == "text/calendar" for p in m[0].walk())
+    pow_ = do_mateusza(sk)
+    assert any("Rozmowa" in p["Subject"] and "600100200" in p.get_body(("plain",)).get_content() for p in pow_)
+    assert not do_klienta(sk, "f@f.pl") and any("Szkic" in p["Subject"] for p in pow_)
+    # zajęty termin znika z wolnych
+    db = o.baza()
+    start = db.execute("SELECT start FROM rozmowy").fetchone()["start"]
+    assert start not in o.wolne_terminy(db, o.ustawienia())
+
+
+def test_pomijane_bez_claude(o):
+    sk = Skrzynki()
+    L = "kontakt@getstykcompany.pl"
+    sk.dodaj(L, mail("g@g.pl", L, "wypisz", ""))
+    sk.dodaj(L, mail("h@h.pl", L, "Automatyczna odpowiedź: urlop", "Jestem na urlopie", Auto_Submitted="auto-replied"))
+    sk.dodaj(L, mail("mailer-daemon@ovh.net", L, "Undelivered", "x"))
+    sk.dodaj(L, mail("kontakt@trystykcompany.pl", L, "Re: test", "nasz własny"))
+    sk.dodaj(L, mail("i@i.pl", L, "Re: spam", "spam w junku"), folder="Junk")
+    r = runner_z({})
+    o.przebieg(sk.smtp, sk.imap, r)
+    assert len(r.wywolania) == 1 and r.wywolania[0]["wiadomosc"]["od"] == "i@i.pl"
+    assert not [m for _, m in sk.wyslane if m["To"] != MATEUSZ]
+
+
+def test_skarga_eskalacja_i_reply_to_obcej_domeny(o):
+    sk = Skrzynki()
+    L = "kontakt@getstykcompany.pl"
+    sk.dodaj(L, mail("j@j.pl", L, "Re: x", "skąd macie mój adres? RODO"))
+    sk.dodaj(L, mail("k@k.pl", L, "Re: x", "tak, interesuje", Reply_To="ofiara@inna.pl"))
+    r = runner_z({"RODO": {"kategoria": "rodo_skarga", "akcja": "odpowiedz", "tresc": "Mamy z CEIDG", "notatka": "skarga"},
+                  "interesuje": {"kategoria": "zainteresowany", "akcja": "odpowiedz", "tresc": "Dziękuję, jakie usługi?", "notatka": ""}})
+    o.przebieg(sk.smtp, sk.imap, r)
+    assert not do_klienta(sk, "j@j.pl")                     # skarga nigdy automatycznie
+    assert any("Szkic" in p["Subject"] or "Do Ciebie" in p["Subject"] for p in do_mateusza(sk))
+    assert not do_klienta(sk, "ofiara@inna.pl") and len(do_klienta(sk, "k@k.pl")) == 1
+
+
+def test_blad_claude_ponawia_a_po_3_probach_eskaluje(o):
+    sk = Skrzynki()
+    L = "kontakt@getstykcompany.pl"
+    sk.dodaj(L, mail("l@l.pl", L, "Re: x", "pytanie"))
+    for i in range(3):
+        o.przebieg(sk.smtp, sk.imap, lambda d: None)
+    assert any("Do Ciebie" in p["Subject"] for p in do_mateusza(sk))
+    assert not do_klienta(sk, "l@l.pl")
+
+
+def test_zakazana_domena(o):
+    sk = Skrzynki()
+    k = o.Poczta([{"login": "biuro@stykcompany.pl", "haslo": "x", "nadawcy": ["biuro@stykcompany.pl"]}], o.ustawienia(), sk.smtp, sk.imap)
+    m = EmailMessage()
+    m["From"], m["To"] = "biuro@stykcompany.pl", "x@x.pl"
+    with pytest.raises(RuntimeError):
+        k.wyslij("biuro@stykcompany.pl", m)
+    assert not sk.wyslane
+
+
+def test_rozdziel_html_i_cytat(o):
+    m = EmailMessage()
+    m.set_content("<div>Tak, prosze o demo</div><div class=\"gmail_quote\">W dniu X napisał:<blockquote>stary</blockquote></div>", subtype="html")
+    t, c = o.rozdziel(BytesParser(policy=policy.default).parsebytes(m.as_bytes()))
+    assert "Tak, prosze o demo" in t and "stary" not in t and "stary" in c
+
+
+def test_powod_szkicu(o):
+    u = o.ustawienia()
+    u["dozwolone_linki"] = ["https://stykcompany.pl"]
+    w = {"zalaczniki": "[]"}
+    ok = {"kategoria": "pytanie", "tresc": "Dzień dobry, demo jest bezpłatne. Proszę pisać na kontakt@getstykcompany.pl."}
+    assert o.powod_szkicu(ok, w, u) is None
+    assert o.powod_szkicu(dict(ok, tresc="Zobacz stykcompany.pl/realizacje"), w, u) is None
+    assert o.powod_szkicu(dict(ok, tresc="Zobacz inna.pl"), w, u)
+    assert o.powod_szkicu(dict(ok, tresc="To 2 tys. netto"), w, u)
+    assert o.powod_szkicu(dict(ok, tresc="Demo w [X] dni"), w, u)

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-16"?>
+<!-- Zadanie Harmonogramu: obsługa odpowiedzi codziennie o 8:00, 11:00, 14:00, 17:00 i 20:00.
+     Instalator (instaluj.ps1) podmienia __PYTHONW__, __FOLDER__ i __START__ i rejestruje zadanie jako „StykPoczta”. -->
+<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>Claude Code czyta odpowiedzi na cold maile Styk Company, odpisuje na proste, umawia rozmowy, szkice wysyła do zatwierdzenia.</Description>
+  </RegistrationInfo>
+  <Triggers>
+    <CalendarTrigger>
+      <StartBoundary>__START__T08:00:00</StartBoundary>
+      <Enabled>true</Enabled>
+      <ScheduleByDay>
+        <DaysInterval>1</DaysInterval>
+      </ScheduleByDay>
+      <Repetition>
+        <Interval>PT3H</Interval>
+        <Duration>PT13H</Duration>
+        <StopAtDurationEnd>false</StopAtDurationEnd>
+      </Repetition>
+    </CalendarTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>true</RunOnlyIfNetworkAvailable>
+    <WakeToRun>true</WakeToRun>
+    <ExecutionTimeLimit>PT1H</ExecutionTimeLimit>
+    <Enabled>true</Enabled>
+    <Hidden>false</Hidden>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>__PYTHONW__</Command>
+      <Arguments>obsluga.py przebieg</Arguments>
+      <WorkingDirectory>__FOLDER__</WorkingDirectory>
+    </Exec>
+  </Actions>
+</Task>
