@@ -1,7 +1,7 @@
 """Obsługa odpowiedzi na cold maile StykCompany – działa na domowym Windowsie Mateusza (Harmonogram zadań, kilka razy dziennie).
 
 Podział pracy z GitHubem: workflow „Wysyłka” (wysylka/wysylka.py) wysyła mail 1/FU1/FU2 i SAM zatrzymuje sekwencję, gdy firma
-odpisze albo się wypisze. Ten skrypt tylko czyta te same skrzynki OVH (bez zmieniania ich zawartości: SELECT readonly, BODY.PEEK),
+odpisze albo się wypisze. Ten skrypt tylko czyta te same skrzynki pocztowe (bez zmieniania ich zawartości: SELECT readonly, BODY.PEEK),
 a Claude Code (subskrypcja Mateusza, `claude -p` BEZ narzędzi) decyduje, co zrobić z każdą wiadomością. Wszystkie działania
 wykonuje ten skrypt i pilnuje twardych zasad:
   - odpowiedź idzie WYŁĄCZNIE do nadawcy obsługiwanej wiadomości, z tego adresu, na który ona przyszła, w tym samym wątku;
@@ -11,7 +11,7 @@ wykonuje ten skrypt i pilnuje twardych zasad:
   - domena stykcompany.pl nigdy nie wysyła.
 
 Komendy: python obsluga.py przebieg | test | terminy | szkice | zatwierdz <nr> | odrzuc <nr>
-Hasła: tylko w pliku %USERPROFILE%\\.styk\\konta.json (ten sam format co sekret KONTA_JSON w GitHubie). Nigdy nie są wypisywane.
+Hasła: tylko w pliku %USERPROFILE%\\.styk\\konta.json (ten sam format co sekret KONTA_JSON w GitHubie; dowolna liczba kont). Nigdy nie są wypisywane.
 """
 import datetime as dt, email.utils, hashlib, html, imaplib, json, os, re, secrets, shutil, smtplib, socket, sqlite3, ssl, subprocess, sys, time, traceback
 from email.header import decode_header, make_header
@@ -44,7 +44,8 @@ DOMYSLNE = {
     "nadawca_nazwa": "Mateusz Lech",
     "model": "",                     # puste = domyślny model Claude Code z subskrypcji; można wpisać np. "opus" albo "sonnet"
     "claude_sciezka": "",            # puste = szukaj „claude” w PATH i w %USERPROFILE%\.local\bin
-    "imap_host": "imap.mail.ovh.net", "imap_port": 993, "smtp_host": "smtp.mail.ovh.net", "smtp_port": 465,
+    # serwer poczty (domyślny dla wszystkich kont; konto w konta.json może mieć własne imap_host/smtp_host/imap_port/smtp_port)
+    "imap_host": "", "imap_port": 993, "smtp_host": "", "smtp_port": 465,
     "start_od_dni": 7,               # przy pierwszym uruchomieniu: wiadomości z ostatnich N dni
     "maks_wiadomosci_na_przebieg": 40,
     "maks_auto_odpowiedzi_na_przebieg": 25,
@@ -213,26 +214,39 @@ def czy_auto(msg, temat):
 def polacz_imap(k, u, imap_factory=None):
     if imap_factory:
         return imap_factory(k)
-    im = imaplib.IMAP4_SSL(u["imap_host"], int(u["imap_port"]), ssl_context=ssl.create_default_context(), timeout=60)
+    im = imaplib.IMAP4_SSL(k.get("imap_host") or u["imap_host"], int(k.get("imap_port") or u["imap_port"]),
+                           ssl_context=ssl.create_default_context(), timeout=60)
     im.login(k["login"], k["haslo"])
     return im
 
 
 def foldery(im):
-    wyn, wyslane = ["INBOX"], None
+    """(foldery do czytania, folder „Wysłane”, folder księgi). Działa z nazwami OVH/Zimbry („Junk”, „Sent”)
+    i Dovecota z Hostido/DirectAdmin/cPanel („INBOX.spam”, „INBOX.Sent”, „INBOX.Cold-wyslane”)."""
+    wyn, wyslane, ksiega = ["INBOX"], None, None
     try:
         typ, lista = im.list()
         for l in lista or []:
             s = l.decode(errors="ignore") if isinstance(l, bytes) else str(l)
-            m = re.search(r'"?([^"]*)"?\s*$', s)
-            nazwa = m.group(1) if m else ""
-            if re.search(r"junk|spam", nazwa, re.I) and len(wyn) < 3:
+            m = re.match(r'\s*\(([^)]*)\)\s+(?:"(?:[^"\\]|\\.)*"|NIL)\s+(.+?)\s*$', s, re.I)
+            if not m:
+                continue
+            flagi, nazwa = m.group(1), m.group(2).strip()
+            if nazwa.startswith('"') and nazwa.endswith('"'):
+                nazwa = nazwa[1:-1]
+            ost = re.split(r"[./]", nazwa)[-1]         # ostatni człon nazwy, np. „Sent” z „INBOX.Sent”
+            if re.search(r"\\Noselect", flagi, re.I):
+                continue
+            if ost.lower() == "cold-wyslane":
+                ksiega = nazwa
+            elif (re.search(r"\\Junk", flagi, re.I) or re.search(r"junk|spam", ost, re.I)) and len(wyn) < 3:
                 wyn.append(nazwa)
-            if wyslane is None and (re.search(r"\\Sent\b", s) or re.fullmatch(r"(?i)(sent|sent items|wys[lł]ane|elementy wys[lł]ane)", nazwa)):
+            if wyslane is None and (re.search(r"\\Sent\b", flagi) or re.fullmatch(r"(?i)(sent|sent items|sent messages|wys[lł]ane|"
+                                                                                   r"elementy wys[lł]ane|wys&AUI-ane)", ost)):
                 wyslane = nazwa
     except Exception:
         pass
-    return wyn, wyslane
+    return wyn, wyslane, ksiega
 
 
 def q(folder):
@@ -265,7 +279,7 @@ def pobierz(db, konta, u, imap_factory=None):
             licz["bledy"] += 1
             continue
         try:
-            fold, _ = foldery(im)
+            fold, _, ksiega = foldery(im)
             for folder in fold:
                 typ, _ = im.select(q(folder), readonly=True)
                 if typ != "OK":
@@ -299,7 +313,8 @@ def pobierz(db, konta, u, imap_factory=None):
                 db.execute("UPDATE imap SET ostatni_uid=MAX(ostatni_uid, ?) WHERE konto=? AND folder=?", (ost, k["login"], folder))
                 db.execute("INSERT OR IGNORE INTO imap VALUES(?,?,?,?)", (k["login"], folder, uv, ost))
                 db.commit()
-            czytaj_ksiege(db, im, k)
+            if ksiega:
+                czytaj_ksiege(db, im, k, ksiega)
         except Exception as e:
             log(f"IMAP: konto nr {nr} – błąd odczytu ({type(e).__name__})")
             licz["bledy"] += 1
@@ -348,7 +363,7 @@ EMAIL_OK = re.compile(r"^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}$")
 
 
 def nieczytelna(db, raw, k):
-    """Wiadomość, której nie da się przetworzyć: zapis do eskalacji (Mateusz obejrzy ją w poczcie OVH)."""
+    """Wiadomość, której nie da się przetworzyć: zapis do eskalacji (Mateusz obejrzy ją w poczcie (webmail))."""
     try:
         h = BytesParser(policy=policy.compat32).parsebytes(raw, headersonly=True)
         od, temat = adres(h.get("From")), jedna_linia(h.get("Subject"))[:200]
@@ -358,14 +373,14 @@ def nieczytelna(db, raw, k):
     db.execute("INSERT OR IGNORE INTO wiadomosci(msgid, konto, nasz_adres, od, odpisz_na, temat, data, refs, tekst, cytat, zalaczniki,"
                " status, decyzja, kiedy) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                (mid, k["login"], k["login"], od, od, temat, "", "", "(nie udało się odczytać treści)", "", "[]", "eskalacja_niewyslana",
-                json.dumps({"notatka": "Nie udało się odczytać tej wiadomości – obejrzyj ją w poczcie OVH."}), teraz().isoformat()))
+                json.dumps({"notatka": "Nie udało się odczytać tej wiadomości – obejrzyj ją w poczcie (webmail)."}), teraz().isoformat()))
     db.commit()
 
 
-def czytaj_ksiege(db, im, k):
+def czytaj_ksiege(db, im, k, folder):
     """Message-ID i adresaci naszych cold maili z folderu „Cold-wyslane” (tylko odczyt) – do sprawdzania, czy mail to odpowiedź na nas."""
     try:
-        typ, _ = im.select(q("Cold-wyslane"), readonly=True)
+        typ, _ = im.select(q(folder), readonly=True)
         if typ != "OK":
             return
         uv = im.response("UIDVALIDITY")[1][0]
@@ -574,13 +589,13 @@ class Poczta:
         if self.sf:
             self.sf(k).send_message(msg)
         else:
-            with smtplib.SMTP_SSL(self.u["smtp_host"], int(self.u["smtp_port"]), context=ssl.create_default_context(), timeout=60,
-                                  local_hostname=domena(alias)) as s:
+            with smtplib.SMTP_SSL(k.get("smtp_host") or self.u["smtp_host"], int(k.get("smtp_port") or self.u["smtp_port"]),
+                                  context=ssl.create_default_context(), timeout=60, local_hostname=domena(alias)) as s:
                 s.login(k["login"], k["haslo"])
                 s.send_message(msg)
-        try:                         # kopia w „Wysłanych”, żeby rozmowa była widoczna w poczcie OVH (NIE w „Cold-wyslane”)
+        try:                         # kopia w „Wysłanych”, żeby rozmowa była widoczna w poczcie (webmail) (NIE w „Cold-wyslane”)
             im = polacz_imap(k, self.u, self.imf)
-            _, wysl = foldery(im)
+            _, wysl, _ = foldery(im)
             if wysl:
                 im.append(q(wysl), "(\\Seen)", imaplib.Time2Internaldate(time.time()), msg.as_bytes())
             im.logout()
@@ -792,7 +807,7 @@ def eskaluj(db, poczta, w, u, notatka):
                (json.dumps({"akcja": "eskaluj", "notatka": notatka}, ensure_ascii=False), w["msgid"]))
     tresc = (f"Wiadomość wymaga Twojej uwagi (nie odpisałem).\n\nNotatka: {notatka}\n\nOd: {w['od']}\nNa adres: {w['nasz_adres']}\n"
              f"Temat: {w['temat']}\nData: {w['data']}\nZałączniki: {', '.join(json.loads(w['zalaczniki'] or '[]')) or 'brak'}\n\n"
-             f"{w['tekst']}\n\nOdpowiedz klientowi sam z poczty OVH ({w['nasz_adres']}).\n")
+             f"{w['tekst']}\n\nOdpowiedz klientowi sam z poczty (webmail) ({w['nasz_adres']}).\n")
     mid = powiadom(db, poczta, u, f"[Styk] Do Ciebie: {w['temat'][:80]} ({w['od']})", tresc, w["nasz_adres"])
     zakoncz(db, w, "eskalowano" if mid else "eskalacja_niewyslana")
     licz["eskalacje"] += 1
@@ -1012,7 +1027,11 @@ def bezpiecznie(opis, f, *a):
         log(f"{opis}: błąd", type(e).__name__, str(e)[:200])
 
 
-def sprawdz_ustawienia(u):
+def sprawdz_ustawienia(u, konta=None):
+    for k in konta or []:
+        if not (k.get("imap_host") or u.get("imap_host")) or not (k.get("smtp_host") or u.get("smtp_host")) \
+                or "WPISZ" in str(k.get("imap_host") or u.get("imap_host")):
+            raise ValueError(f"brak serwera poczty dla konta {k['login']}: wpisz imap_host i smtp_host w ustawienia.json")
     pe = (u.get("powiadom_email") or "").strip().lower()
     if not EMAIL_OK.match(pe) or "wpisz" in pe:
         raise ValueError("w ustawienia.json wpisz prawdziwy adres w powiadom_email (tam przychodzą szkice i sprawy do Ciebie)")
@@ -1020,8 +1039,8 @@ def sprawdz_ustawienia(u):
 
 def przebieg(smtp_factory=None, imap_factory=None, runner=None):
     u = ustawienia()
-    sprawdz_ustawienia(u)
     konta = wczytaj_konta()
+    sprawdz_ustawienia(u, konta)
     p = blokada()
     if not p:
         log("Poprzedni przebieg jeszcze trwa – pomijam.")
@@ -1096,7 +1115,7 @@ def test_instalacji():
     u = ustawienia()
     ok = True
     try:
-        sprawdz_ustawienia(u)
+        sprawdz_ustawienia(u, wczytaj_konta())
         print("Ustawienia: OK, powiadomienia na", u["powiadom_email"])
     except ValueError as e:
         print("Ustawienia: BŁĄD –", e)

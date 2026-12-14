@@ -19,6 +19,8 @@ class Skrzynki:
         self.dopisane = []          # (login, folder)
         self.stare = set()          # (login, folder, uid) – starsze niż start_od_dni (SINCE ich nie zwraca)
         self.smtp_blad = None
+        self.styl = "ovh"
+        self.mapa = {}              # nazwa folderu w stylu dovecot -> nazwa w atrapie
 
     def dodaj(self, login, raw, folder="INBOX", stara=False):
         lst = self.foldery.setdefault((login, folder), [])
@@ -53,11 +55,15 @@ class FakeIMAP:
         self.sk, self.login, self.folder = sk, login, None
 
     def list(self):
-        return "OK", [b'(\\HasNoChildren) "/" "INBOX"', b'(\\HasNoChildren \\Junk) "/" "Junk"', b'(\\HasNoChildren \\Sent) "/" "Sent"']
+        if self.sk.styl == "dovecot":    # Hostido/DirectAdmin: nazwy z prefiksem INBOX., atomy bez cudzysłowów, bez flag special-use
+            return "OK", [b'(\\HasChildren) "." INBOX', b'(\\HasNoChildren) "." INBOX.spam', b'(\\HasNoChildren) "." INBOX.Sent',
+                          b'(\\HasNoChildren) "." INBOX.Cold-wyslane']
+        return "OK", [b'(\\HasNoChildren) "/" "INBOX"', b'(\\HasNoChildren \\Junk) "/" "Junk"', b'(\\HasNoChildren \\Sent) "/" "Sent"',
+                      b'(\\HasNoChildren) "/" "Cold-wyslane"']
 
     def select(self, folder, readonly=False):
         assert readonly, "skrzynki czytamy tylko w trybie readonly"
-        self.folder = folder.strip('"')
+        self.folder = {"INBOX.spam": "Junk", "INBOX.Sent": "Sent", "INBOX.Cold-wyslane": "Cold-wyslane"}.get(folder.strip('"'), folder.strip('"'))
         return "OK", [b"1"]
 
     def response(self, k):
@@ -82,6 +88,7 @@ class FakeIMAP:
     def append(self, folder, flagi, data, raw):
         assert folder.strip('"') != "Cold-wyslane"
         self.sk.dopisane.append((self.login, folder.strip('"')))
+        assert "Cold-wyslane" not in folder
         return "OK", []
 
     def logout(self):
@@ -110,6 +117,7 @@ def o(tmp_path, monkeypatch):
     kp.write_text(json.dumps(KONTA))
     monkeypatch.setenv("STYK_KONTA", str(kp))
     (tmp_path / "dom" / "ustawienia.json").write_text(json.dumps({"powiadom_email": MATEUSZ, "podsumowanie_po_godzinie": 99,
+                                                                  "imap_host": "serwer.example", "smtp_host": "serwer.example",
                                                                   "rozmowy": {"najwczesniej_za_godzin": 0, "dni_tygodnia": [1, 2, 3, 4, 5, 6, 7],
                                                                               "od": "00:00", "do": "23:59", "dni_naprzod": 3}}))
     import obsluga
@@ -392,3 +400,23 @@ def test_swieta_bez_terminow(o):
     import datetime as dt
     assert dt.date(2026, 12, 24) in o.swieta(2026) and dt.date(2027, 3, 29) in o.swieta(2027)   # Wigilia, Poniedziałek Wielkanocny
     assert "\r\n " in o.zawin("SUMMARY:" + "ą" * 60)
+
+
+def test_foldery_hostido_dovecot(o):
+    sk = Skrzynki()
+    sk.styl = "dovecot"
+    L = "kontakt@getstykcompany.pl"
+    sk.dodaj(L, odp(sk, L, "u@u.pl", L, "Re: x", "tak, chętnie"))
+    sk.dodaj(L, odp(sk, L, "v@v.pl", L, "Re: x", "tak, chętnie w spamie"), folder="Junk")
+    r = runner_z({"chętnie": {"kategoria": "zainteresowany", "akcja": "odpowiedz", "tresc": "Dzień dobry, jakie usługi?", "notatka": ""}})
+    o.przebieg(sk.smtp, sk.imap, r)
+    assert len(do_klienta(sk, "u@u.pl")) == 1 and len(do_klienta(sk, "v@v.pl")) == 1   # księga INBOX.Cold-wyslane znaleziona
+    assert (L, "INBOX.Sent") in sk.dopisane
+
+
+def test_brak_serwera_poczty_zatrzymuje_start(o, monkeypatch):
+    u = o.ustawienia()
+    u["imap_host"] = ""
+    with pytest.raises(ValueError):
+        o.sprawdz_ustawienia(u, [{"login": "a@b.pl"}])
+    o.sprawdz_ustawienia(u, [{"login": "a@b.pl", "imap_host": "x", "smtp_host": "y"}])   # host na poziomie konta wystarcza

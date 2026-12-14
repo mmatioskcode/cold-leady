@@ -72,7 +72,7 @@ Krok "4/6 Plik z hasłami (tylko na tym komputerze)"
 $konta = Join-Path $Tajne "konta.json"
 if (-not (Test-Path $konta)) {
   Invoke-WebRequest -UseBasicParsing -Uri "$Zrodlo/konta.przyklad.json" -OutFile $konta
-  Write-Host "Utworzono $konta – wpisz w nim loginy i hasła kont OVH (ten sam tekst co sekret KONTA_JSON w GitHubie)."
+  Write-Host "Utworzono $konta – wpisz w nim loginy i hasła skrzynek pocztowych (ten sam tekst co sekret KONTA_JSON w GitHubie)."
 }
 # dostęp do folderu z hasłami tylko dla Twojego konta Windows
 icacls $Tajne /inheritance:r /grant:r "$($env:USERNAME):(OI)(CI)F" | Out-Null
@@ -102,7 +102,7 @@ foreach ($n in $skroty.Keys) {
 }
 
 Krok "6/6 Co dalej"
-Write-Host "a) Otwieram w Notatniku: konta.json (hasła OVH), ustawienia.json (Twój adres do powiadomień) i oferta.md (ceny, terminy)."
+Write-Host "a) Otwieram w Notatniku: konta.json (hasła skrzynek), ustawienia.json (Twój adres do powiadomień i serwer poczty) i oferta.md (ceny, terminy)."
 Write-Host "b) Zaloguj Claude Code: kliknij dwa razy LOGOWANIE.cmd w folderze $Dom (konto z subskrypcją), potem /exit."
 Write-Host "c) Sprawdź wszystko: kliknij dwa razy TEST.cmd w folderze $Dom"
 Start-Process explorer.exe $Dom

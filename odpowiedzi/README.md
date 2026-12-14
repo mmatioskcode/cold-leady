@@ -8,7 +8,7 @@ Instrukcja dla Mateusza: [INSTRUKCJA.md](INSTRUKCJA.md). Tu opis techniczny.
 - Windows (`odpowiedzi/obsluga.py`, Harmonogram zadań 8/11/14/17/20, codziennie): czyta te same skrzynki (SELECT readonly,
   BODY.PEEK – niczego nie przenosi, nie kasuje, nie oznacza), więc nie przeszkadza GitHubowi. Własny stan w `%USERPROFILE%\StykPoczta\stan.sqlite`.
 
-Zamiast przekierowania 8 kont do jednej zbiorczej skrzynki program czyta wszystkie konta bezpośrednio: odpowiedź i tak musi wyjść
+Zamiast przekierowania wszystkich skrzynek (np. 42 na Hostido) do jednej zbiorczej program czyta wszystkie konta bezpośrednio: odpowiedź i tak musi wyjść
 przez SMTP konta, na które klient odpisał (SPF/DKIM tej domeny), więc hasła wszystkich kont są potrzebne na Windowsie, a przekierowanie
 dodawałoby ryzyko, że GitHub nie zobaczy odpowiedzi w INBOX (gdy przekierowanie nie zostawia kopii). Efekt jest ten sam: jedno miejsce obsługi.
 
@@ -38,6 +38,8 @@ dodawałoby ryzyko, że GitHub nie zobaczy odpowiedzi w INBOX (gdy przekierowani
 - `obsluga.py` – program (sama biblioteka standardowa Pythona 3.9+, bez pip).
 - `prompt.md`, `szablony.md` – instrukcje dla Claude (nadpisywane przy aktualizacji; własną wersję można położyć w `StykPoczta\`).
 - `oferta.md`, `ustawienia.przyklad.json` – kopiowane do `StykPoczta\` tylko przy pierwszej instalacji.
+- Serwer poczty: `imap_host`/`smtp_host` w `ustawienia.json` (domyślny) albo osobno w bloku konta w `konta.json`. Foldery rozpoznawane
+  w stylu OVH/Zimbra („Junk”, „Sent”, „Cold-wyslane”) i Dovecot z Hostido/DirectAdmin („INBOX.spam”, „INBOX.Sent”, „INBOX.Cold-wyslane”).
 - `konta.przyklad.json` – wzór `%USERPROFILE%\.styk\konta.json` (format sekretu `KONTA_JSON`).
 - `instaluj.ps1`, `StykPoczta-zadanie.xml` – instalator i zadanie Harmonogramu.
 - `test_obsluga.py` – `python -m pytest -q odpowiedzi/test_obsluga.py` (atrapa IMAP/SMTP/Claude).
