@@ -5,8 +5,9 @@ name: Cold leady
 #   - log i podsumowanie zawierają tylko liczby,
 #   - plik z leadami jest szyfrowany hasłem z sekretu LEADY_HASLO (AES-256, PBKDF2) przed wysłaniem jako artefakt,
 #   - stan w cache trzyma tylko numery CEIDG i skróty SHA-256 maili.
-# Partia = 500 leadów na jeden dzień roboczy, zbierana w kilku kolejnych przebiegach.
-# CEIDG daje realnie ok. 250 zapytań/h (przerwy serwisowe), więc 500 leadów to ok. 15 h pracy na partię.
+# Partia = 500 leadów na jeden dzień roboczy, zbierana w kilku kolejnych przebiegach, z zapasem 3 dni roboczych naprzód.
+# Cron GitHuba realnie startuje ok. 2 z 8 przebiegów na dobę, więc przebieg, który nie skończył zapasu, sam uruchamia następny.
+# CEIDG daje realnie ok. 550-600 zapytań/h, z czego ok. 12% to leady: 500 leadów to ok. 7 h pracy na partię.
 # Start co 3 godziny, całą dobę i w weekend (minuty w publicznym repo są darmowe). Przebiegi idą po kolei (concurrency),
 # a przebieg, który zastanie pełną partię, kończy się po minucie. Weekendowe przebiegi zbierają na poniedziałek.
 on:
@@ -27,6 +28,7 @@ on:
 
 permissions:
   contents: read
+  actions: write   # przebieg sam uruchamia następny (workflow_dispatch), bo cron GitHuba gubi większość startów
 
 concurrency:
   group: cold-leady
@@ -58,6 +60,7 @@ jobs:
           key: cold-stan-${{ github.run_id }}
           restore-keys: cold-stan-
       - name: Zbierz leady
+        id: zbierz
         env:
           CEIDG_TOKEN: ${{ secrets.CEIDG_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -78,19 +81,24 @@ jobs:
         env:
           LEADY_HASLO: ${{ secrets.LEADY_HASLO }}
         run: |
-          mkdir -p wysylka
+          mkdir -p zaszyfrowane
           shopt -s nullglob
           for f in wynik/*.csv; do
-            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "$f" -out "wysylka/$(basename "$f").enc" -pass env:LEADY_HASLO
+            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "$f" -out "zaszyfrowane/$(basename "$f").enc" -pass env:LEADY_HASLO
             shred -u "$f"
           done
-          cp wynik/*.json wysylka/ 2>/dev/null || true
-          ls wysylka
+          cp wynik/*.json zaszyfrowane/ 2>/dev/null || true
+          ls zaszyfrowane
       - name: Wyślij zaszyfrowany plik
         if: always() && (inputs.tryb || 'dzien') == 'dzien'
         uses: actions/upload-artifact@v4
         with:
           name: leady-${{ github.run_id }}
-          path: wysylka/
+          path: zaszyfrowane/
           retention-days: 30
           if-no-files-found: ignore
+      - name: Uruchom następny przebieg
+        if: steps.zbierz.outputs.dalej == 'tak'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/actions/workflows/leady.yml/dispatches" -f ref="${{ github.ref_name }}" -f "inputs[tryb]=dzien"

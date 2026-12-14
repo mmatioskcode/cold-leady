@@ -1,6 +1,6 @@
 stan/
 wynik/
-wysylka/
+zaszyfrowane/
 *.csv
 *.csv.enc
 stan_ceidg*.json

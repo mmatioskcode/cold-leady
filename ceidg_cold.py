@@ -7,7 +7,8 @@ Działa w GitHub Actions (workflow „Cold leady”), bez włączonego Maca.
 Sekrety (tylko ze zmiennych środowiska, nigdy nie są wypisywane): CEIDG_TOKEN, ANTHROPIC_API_KEY.
 Stan między przebiegami (katalog STAN, w cache GitHuba): widziane wpisy CEIDG, kursory stron, skróty (SHA-256) wydanych maili,
 liczba leadów w partii. Repo jest publiczne: log zawiera tylko liczby, a CSV z danymi firm workflow szyfruje przed wysłaniem.
-Partia = dzień roboczy, dla którego zbieramy (przebiegi wieczorem, w nocy i rano składają się na jedną partię po CEL_DZIEN leadów).
+Partia = dzień roboczy, dla którego zbieramy (kilka przebiegów składa się na jedną partię po CEL_DZIEN leadów).
+Zbieramy z zapasem ZAPAS_PARTII dni roboczych naprzód, a przebieg, który nie skończył zapasu, sam uruchamia następny.
 """
 import csv, datetime as dt, hashlib, json, os, re, socket, sys, time, urllib.error, urllib.parse, urllib.request
 
@@ -16,6 +17,7 @@ STAN = os.environ.get("STAN", "stan")
 WYNIK = os.environ.get("WYNIK", "wynik")
 CEL_DZIEN = int(os.environ.get("CEL_LEADOW", "500"))
 MAKS_MINUT = float(os.environ.get("MAKS_MINUT", "320"))
+ZAPAS_PARTII = int(os.environ.get("ZAPAS_PARTII", "3"))   # ile dni roboczych naprzód zbieramy (bufor na zgubione przebiegi i weekend)
 LIMIT_USD = float(os.environ.get("LIMIT_USD", "0.50"))
 NA_STRONE = int(os.environ.get("NA_STRONE", "25"))
 PAUZA = 3.7                      # limit CEIDG: 1000 zapytań na godzinę
@@ -35,6 +37,24 @@ def partia():
     while d.weekday() >= 5:
         d += dt.timedelta(days=1)
     return d.isoformat()
+
+
+def kolejne_partie(n=ZAPAS_PARTII):
+    """Bieżąca partia i n-1 kolejnych dni roboczych: przebieg dopełnia pierwszą niepełną, więc wolny czas idzie na zapas."""
+    d = dt.date.fromisoformat(partia())
+    wynik = []
+    while len(wynik) < max(1, n):
+        if d.weekday() < 5:
+            wynik.append(d.isoformat())
+        d += dt.timedelta(days=1)
+    return wynik
+
+
+def ustaw_wyjscie(**kv):
+    """Zmienne dla kolejnych kroków workflow (np. dalej=tak -> przebieg sam uruchamia następny)."""
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+            f.writelines(f"{k}={v}\n" for k, v in kv.items())
 
 
 def skrot(email):
@@ -334,17 +354,18 @@ def dzien():
     client = anthropic.Anthropic(api_key=key)
     widziane = wczytaj_zbior("widziane.txt")
     maile = wczytaj_zbior("maile_sha.txt")
-    p_id = partia()
     partie = wczytaj_json("partie.json", {})
+    p_id = next((p for p in kolejne_partie() if partie.get(p, 0) < CEL_DZIEN), None)
+    if p_id is None:
+        print(f"Zapas pełny: {ZAPAS_PARTII} partie po {CEL_DZIEN} leadów, kończę bez pracy.")
+        ustaw_wyjscie(dalej="nie")
+        return
     juz = partie.get(p_id, 0)
     CEL = max(0, CEL_DZIEN - juz)
     stan_ca = wczytaj_json("catchall.json", {})
     catchall = [stan_ca.get(p_id, 0)]
     limit_catchall = int(CEL_DZIEN * CATCHALL_PROC / 100)
     print(f"Partia {p_id}: zebrane wcześniej {juz}, cel tego przebiegu {CEL}", flush=True)
-    if CEL == 0:
-        print("Cel partii osiągnięty, kończę bez pracy.")
-        return
     kursory = wczytaj_json("kursory.json", {})      # kod PKD -> {"url": następna strona | None, "strona": nr, "koniec": bool}
     os.makedirs(WYNIK, exist_ok=True)
     plik = os.path.join(WYNIK, f"leady_{p_id}_{RUN}.csv")
@@ -453,6 +474,9 @@ def dzien():
     stan_ca[p_id] = catchall[0]
     json.dump(dict(sorted(stan_ca.items())[-30:]), open(os.path.join(STAN, "catchall.json"), "w"), indent=1)
     json.dump(partie, open(os.path.join(STAN, "partie.json"), "w"), indent=1)
+    # następny przebieg od razu (cron GitHuba gubi większość startów), o ile jest co robić i ten przebieg coś dał
+    brakuje = any(partie.get(p, 0) < CEL_DZIEN for p in kolejne_partie())
+    ustaw_wyjscie(dalej="tak" if brakuje and leady and stop in ("czas", "cel") else "nie")
 
     for r in leady:
         r.update(firma=r["nazwa_firmy"], www="", sytuacja="brak_strony", zrodlo_adresu="CEIDG", data_pozyskania=DATA,

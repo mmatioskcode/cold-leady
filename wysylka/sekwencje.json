@@ -1,0 +1,152 @@
+{
+  "detailing": {
+    "tematy": [
+      "{{nazwa_firmy}} – strona internetowa",
+      "Strona internetowa – czy to temat dla Państwa?",
+      "Strona z realizacjami detailingu"
+    ],
+    "mail1": "Dzień dobry,\n\ngdy ktoś wpisze w Google „detailing {{miasto}}”, może trafić na wizytówkę firmy {{nazwa_firmy}}, ale nie znajdzie Państwa strony internetowej.\n\nPrzed telefonem kierowcy zwykle chcą zobaczyć efekty przed i po oraz orientacyjne ceny pakietów. Gdy tego nie znajdą, dzwonią z tymi samymi pytaniami albo wybierają studio, które pokazuje to na stronie.\n\nCzy byliby Państwo zainteresowani taką stroną? Jeśli tak, przygotujemy jej demo, zupełnie za darmo i bez zobowiązań.",
+    "fu1": "Dzień dobry,\n\nwracam krótko do poprzedniej wiadomości. Przy powłoce ceramicznej czy korekcie lakieru klient wydaje sporą kwotę, więc najpierw chce zobaczyć realizacje i zrozumieć, czym różnią się pakiety. Strona odpowiada na to, zanim zadzwoni.\n\nCzy taka strona byłaby dla Państwa interesująca? Jeśli tak, przygotujemy demo, całkowicie za darmo. Wystarczy krótka odpowiedź.",
+    "fu2": "Dzień dobry,\n\nto ostatnia wiadomość w tej sprawie. Jeśli firma {{nazwa_firmy}} chciałaby mieć stronę pod kątem kierowców, którzy szukają korekty lakieru albo powłoki ceramicznej, przygotujemy jej demo zupełnie za darmo.\n\nCzy to temat dla Państwa?"
+  },
+  "deweloperzy": {
+    "tematy": [
+      "{{nazwa_firmy}} – strona internetowa",
+      "Strona internetowa – czy to temat dla Państwa?",
+      "Strona z Państwa inwestycjami"
+    ],
+    "mail1": "Dzień dobry,\n\ngdy ktoś wpisze w Google „nowe mieszkania {{miasto}}”, może trafić na wizytówkę firmy {{nazwa_firmy}}, ale nie znajdzie ani strony firmy, ani strony inwestycji.\n\nKupujący, zanim zadzwonią, zwykle chcą sami przejrzeć dostępne lokale, rzuty i ceny, a także to, co deweloper już wybudował. Bez własnej strony oglądają Państwa lokale tylko na portalach ogłoszeniowych, tuż obok ofert konkurencji.\n\nCzy byliby Państwo zainteresowani stroną z Państwa inwestycjami? Jeśli tak, przygotujemy jej demo, zupełnie za darmo i bez zobowiązań.",
+    "fu1": "Dzień dobry,\n\nwracam krótko do poprzedniej wiadomości. Kupujący mieszkanie sprawdza dewelopera dokładniej niż sam lokal: wcześniejsze inwestycje, terminy, standard wykończenia. Strona firmy zbiera to w jednym miejscu i buduje zaufanie, którego ogłoszenie na portalu nie daje.\n\nCzy taka strona byłaby dla Państwa interesująca? Jeśli tak, przygotujemy demo, całkowicie za darmo. Wystarczy krótka odpowiedź.",
+    "fu2": "Dzień dobry,\n\nto ostatnia wiadomość w tej sprawie. Jeśli firma {{nazwa_firmy}} chciałaby mieć stronę pod kątem kupujących, którzy sprawdzają dewelopera przed zakupem mieszkania, przygotujemy jej demo zupełnie za darmo.\n\nCzy to temat dla Państwa?"
+  },
+  "fotowoltaika": {
+    "tematy": [
+      "{{nazwa_firmy}} – strona internetowa",
+      "Strona internetowa – czy to temat dla Państwa?",
+      "Strona z realizacjami instalacji"
+    ],
+    "mail1": "Dzień dobry,\n\ngdy ktoś wpisze w Google „pompy ciepła {{miasto}}”, może trafić na wizytówkę firmy {{nazwa_firmy}}, ale nie znajdzie Państwa strony internetowej.\n\nPrzed rozmową klienci zwykle porównują realizacje, urządzenia i to, jak wygląda pomoc przy dotacji. Gdy tego nie znajdą, dzwonią do kilku firm naraz albo wybierają tę, która wyjaśnia to na stronie.\n\nCzy byliby Państwo zainteresowani taką stroną? Jeśli tak, przygotujemy jej demo, zupełnie za darmo i bez zobowiązań.",
+    "fu1": "Dzień dobry,\n\nwracam krótko do poprzedniej wiadomości. Przy pompie ciepła czy fotowoltaice klient porównuje kilka ofert i boi się firmy, która zniknie po montażu. Strona z realizacjami w okolicy i opisem serwisu pokazuje, kto stoi za firmą i co dzieje się po montażu.\n\nCzy taka strona byłaby dla Państwa interesująca? Jeśli tak, przygotujemy demo, całkowicie za darmo. Wystarczy krótka odpowiedź.",
+    "fu2": "Dzień dobry,\n\nto ostatnia wiadomość w tej sprawie. Jeśli firma {{nazwa_firmy}} chciałaby mieć stronę pod kątem osób, które porównują oferty fotowoltaiki i pomp ciepła, przygotujemy jej demo zupełnie za darmo.\n\nCzy to temat dla Państwa?"
+  },
+  "kliniki-implantologia-ortodoncja": {
+    "tematy": [
+      "{{nazwa_firmy}} – strona internetowa",
+      "Strona internetowa – czy to temat dla Państwa?",
+      "Strona kliniki dla pacjentów"
+    ],
+    "mail1": "Dzień dobry,\n\ngdy ktoś wpisze w Google „implanty zębów {{miasto}}”, może trafić na wizytówkę firmy {{nazwa_firmy}}, ale nie znajdzie Państwa strony internetowej.\n\nPrzed konsultacją pacjenci zwykle sprawdzają, kto będzie leczył, jak wygląda leczenie i od czego zależy koszt. Na wizytówce czy w serwisach z opiniami trudno to znaleźć, więc dzwonią do rejestracji z tymi samymi pytaniami. Strona może to wyjaśnić rzeczowo, jako informację, a nie reklamę.\n\nCzy byliby Państwo zainteresowani taką stroną? Jeśli tak, przygotujemy jej demo, zupełnie za darmo i bez zobowiązań.",
+    "fu1": "Dzień dobry,\n\nwracam krótko do poprzedniej wiadomości. Przy implantach czy aparacie ortodontycznym pacjenci długo porównują kliniki. Gdy nie znajdą odpowiedzi sami, dzwonią do rejestracji z tymi samymi pytaniami albo wybierają klinikę, która wyjaśnia leczenie w internecie.\n\nCzy taka strona byłaby dla Państwa interesująca? Jeśli tak, przygotujemy demo, całkowicie za darmo. Wystarczy krótka odpowiedź.",
+    "fu2": "Dzień dobry,\n\nto ostatnia wiadomość w tej sprawie. Jeśli firma {{nazwa_firmy}} chciałaby mieć stronę pod kątem pacjentów, którzy porównują kliniki przed leczeniem, przygotujemy jej demo zupełnie za darmo.\n\nCzy to temat dla Państwa?"
+  },
+  "komisy-samochodowe": {
+    "tematy": [
+      "{{nazwa_firmy}} – strona internetowa",
+      "Strona internetowa – czy to temat dla Państwa?",
+      "Strona z ofertą aut"
+    ],
+    "mail1": "Dzień dobry,\n\ngdy ktoś wpisze w Google „komis samochodowy {{miasto}}”, może trafić na wizytówkę firmy {{nazwa_firmy}}, ale nie znajdzie Państwa strony internetowej.\n\nKupujący zwykle najpierw przeglądają dostępne auta, zdjęcia, przebiegi i ceny, a dopiero potem dzwonią. Bez strony oglądają Państwa auta tylko na portalach ogłoszeniowych, obok wielu podobnych ofert konkurencji.\n\nCzy byliby Państwo zainteresowani taką stroną? Jeśli tak, przygotujemy jej demo, zupełnie za darmo i bez zobowiązań.",
+    "fu1": "Dzień dobry,\n\nwracam krótko do poprzedniej wiadomości. Na portalu ogłoszeniowym kupujący widzi Państwa auto obok kilkudziesięciu podobnych. Na stronie komisu, na którą trafi z Map Google, ogląda tylko Państwa ofertę i od razu wie, jak się skontaktować.\n\nCzy taka strona byłaby dla Państwa interesująca? Jeśli tak, przygotujemy demo, całkowicie za darmo. Wystarczy krótka odpowiedź.",
+    "fu2": "Dzień dobry,\n\nto ostatnia wiadomość w tej sprawie. Jeśli firma {{nazwa_firmy}} chciałaby mieć stronę pod kątem kupujących, którzy szukają auta w okolicy, przygotujemy jej demo zupełnie za darmo.\n\nCzy to temat dla Państwa?"
+  },
+  "kuchnie-na-wymiar": {
+    "tematy": [
+      "{{nazwa_firmy}} – strona internetowa",
+      "Strona internetowa – czy to temat dla Państwa?",
+      "Strona z realizacjami kuchni"
+    ],
+    "mail1": "Dzień dobry,\n\ngdy ktoś wpisze w Google „kuchnie na wymiar {{miasto}}”, może trafić na wizytówkę firmy {{nazwa_firmy}}, ale nie znajdzie Państwa strony internetowej.\n\nPrzed zapytaniem o wycenę klienci zwykle oglądają zrealizowane kuchnie, materiały i to, jak wygląda współpraca od pomiaru do montażu. Gdy tego nie znajdą, wysyłają zapytania do kilku firm naraz albo wybierają tę, której realizacje obejrzeli na stronie.\n\nCzy byliby Państwo zainteresowani taką stroną? Jeśli tak, przygotujemy jej demo, zupełnie za darmo i bez zobowiązań.",
+    "fu1": "Dzień dobry,\n\nwracam krótko do poprzedniej wiadomości. Kuchnia na wymiar to dla klienta wydatek na lata, więc zanim zapyta o wycenę, chce zobaczyć dużo zdjęć realizacji. Strona z galerią pozwala pokazać je wszystkie, a nie tylko kilka zdjęć z wizytówki.\n\nCzy taka strona byłaby dla Państwa interesująca? Jeśli tak, przygotujemy demo, całkowicie za darmo. Wystarczy krótka odpowiedź.",
+    "fu2": "Dzień dobry,\n\nto ostatnia wiadomość w tej sprawie. Jeśli firma {{nazwa_firmy}} chciałaby mieć stronę pod kątem osób, które planują kuchnię na wymiar, przygotujemy jej demo zupełnie za darmo.\n\nCzy to temat dla Państwa?"
+  },
+  "medycyna-estetyczna": {
+    "tematy": [
+      "{{nazwa_firmy}} – strona internetowa",
+      "Strona internetowa – czy to temat dla Państwa?",
+      "Strona gabinetu dla pacjentów"
+    ],
+    "mail1": "Dzień dobry,\n\ngdy ktoś wpisze w Google „medycyna estetyczna {{miasto}}”, może trafić na wizytówkę firmy {{nazwa_firmy}}, ale nie znajdzie Państwa strony internetowej.\n\nPrzed pierwszym zabiegiem pacjenci zwykle sprawdzają, kto go wykona, jakie ma kwalifikacje, jak wygląda zabieg i ile kosztuje. Na wizytówce czy Instagramie trudno to znaleźć, więc dzwonią z tymi samymi pytaniami. Strona może to wyjaśnić rzeczowo, jako informację, a nie reklamę zabiegów.\n\nCzy byliby Państwo zainteresowani taką stroną? Jeśli tak, przygotujemy jej demo, zupełnie za darmo i bez zobowiązań.",
+    "fu1": "Dzień dobry,\n\nwracam krótko do poprzedniej wiadomości. Pacjent, który przed wizytą przeczyta, jak wygląda zabieg i kto go wykonuje, przychodzi spokojniejszy i z mniejszą liczbą pytań. Strona z opisem zabiegów i kwalifikacji daje mu to bez dzwonienia do gabinetu.\n\nCzy taka strona byłaby dla Państwa interesująca? Jeśli tak, przygotujemy demo, całkowicie za darmo. Wystarczy krótka odpowiedź.",
+    "fu2": "Dzień dobry,\n\nto ostatnia wiadomość w tej sprawie. Jeśli firma {{nazwa_firmy}} chciałaby mieć stronę pod kątem pacjentów, którzy wybierają gabinet przed pierwszym zabiegiem, przygotujemy jej demo zupełnie za darmo.\n\nCzy to temat dla Państwa?"
+  },
+  "ogrody": {
+    "tematy": [
+      "{{nazwa_firmy}} – strona internetowa",
+      "Strona internetowa – czy to temat dla Państwa?",
+      "Strona z realizacjami ogrodów"
+    ],
+    "mail1": "Dzień dobry,\n\ngdy ktoś wpisze w Google „zakładanie ogrodów {{miasto}}”, może trafić na wizytówkę firmy {{nazwa_firmy}}, ale nie znajdzie Państwa strony internetowej.\n\nOsoby, które planują ogród, zwykle najpierw oglądają zdjęcia realizacji, a dopiero potem proszą o wycenę. Kto nie ma polecenia od znajomych, chętniej wybiera wykonawcę, którego prace obejrzy w jednym miejscu. Zima to dobry moment, żeby przygotować taką stronę przed sezonem.\n\nCzy byliby Państwo zainteresowani taką stroną? Jeśli tak, przygotujemy jej demo, zupełnie za darmo i bez zobowiązań.",
+    "fu1": "Dzień dobry,\n\nwracam krótko do poprzedniej wiadomości. Zimą klienci planują ogrody na wiosnę i porównują wykonawców po zdjęciach. Strona z realizacjami i zakresem usług sprawia, że zapytania przychodzą przed sezonem, a nie wtedy, gdy grafik jest już pełny.\n\nCzy taka strona byłaby dla Państwa interesująca? Jeśli tak, przygotujemy demo, całkowicie za darmo. Wystarczy krótka odpowiedź.",
+    "fu2": "Dzień dobry,\n\nto ostatnia wiadomość w tej sprawie. Jeśli firma {{nazwa_firmy}} chciałaby mieć stronę pod kątem osób, które planują ogród na wiosnę, przygotujemy jej demo zupełnie za darmo.\n\nCzy to temat dla Państwa?"
+  },
+  "oklejanie-ppf": {
+    "tematy": [
+      "{{nazwa_firmy}} – strona internetowa",
+      "Strona internetowa – czy to temat dla Państwa?",
+      "Strona z realizacjami oklejania"
+    ],
+    "mail1": "Dzień dobry,\n\ngdy ktoś wpisze w Google „oklejanie samochodów {{miasto}}”, może trafić na wizytówkę firmy {{nazwa_firmy}}, ale nie znajdzie Państwa strony internetowej.\n\nPrzed telefonem kierowcy zwykle chcą zobaczyć oklejone auta, rodzaje folii i orientacyjne ceny. Gdy tego nie znajdą, dzwonią z tymi samymi pytaniami albo wybierają studio, które pokazuje realizacje na stronie.\n\nCzy byliby Państwo zainteresowani taką stroną? Jeśli tak, przygotujemy jej demo, zupełnie za darmo i bez zobowiązań.",
+    "fu1": "Dzień dobry,\n\nwracam krótko do poprzedniej wiadomości. Zmiana koloru auta czy folia PPF to dla kierowcy duży wydatek, więc najpierw porównuje realizacje i rodzaje folii. Strona pokazuje je w dobrej jakości i z opisem, czego sama wizytówka nie zrobi.\n\nCzy taka strona byłaby dla Państwa interesująca? Jeśli tak, przygotujemy demo, całkowicie za darmo. Wystarczy krótka odpowiedź.",
+    "fu2": "Dzień dobry,\n\nto ostatnia wiadomość w tej sprawie. Jeśli firma {{nazwa_firmy}} chciałaby mieć stronę pod kątem kierowców, którzy szukają folii PPF albo zmiany koloru auta, przygotujemy jej demo zupełnie za darmo.\n\nCzy to temat dla Państwa?"
+  },
+  "przedszkola": {
+    "tematy": [
+      "{{nazwa_firmy}} – strona internetowa",
+      "Strona internetowa – czy to temat dla Państwa?",
+      "Strona przedszkola dla rodziców"
+    ],
+    "mail1": "Dzień dobry,\n\ngdy ktoś wpisze w Google „prywatne przedszkole {{miasto}}”, może trafić na wizytówkę firmy {{nazwa_firmy}}, ale nie znajdzie Państwa strony internetowej.\n\nPrzed rekrutacją rodzice zwykle sprawdzają plan dnia, kadrę, zajęcia, wyżywienie i wysokość czesnego. Gdy tego nie znajdą, dzwonią z tymi samymi pytaniami albo zapisują dziecko tam, gdzie wszystko przeczytali na stronie.\n\nCzy byliby Państwo zainteresowani taką stroną? Jeśli tak, przygotujemy jej demo, zupełnie za darmo i bez zobowiązań.",
+    "fu1": "Dzień dobry,\n\nwracam krótko do poprzedniej wiadomości. Rodzice porównują przedszkola wieczorami i odkładają decyzję, gdy brakuje im informacji. Strona z opisem dnia, kadry i zasad rekrutacji odpowiada na ich pytania wtedy, gdy przedszkole jest już zamknięte.\n\nCzy taka strona byłaby dla Państwa interesująca? Jeśli tak, przygotujemy demo, całkowicie za darmo. Wystarczy krótka odpowiedź.",
+    "fu2": "Dzień dobry,\n\nto ostatnia wiadomość w tej sprawie. Jeśli firma {{nazwa_firmy}} chciałaby mieć stronę pod kątem rodziców, którzy wybierają przedszkole przed rekrutacją, przygotujemy jej demo zupełnie za darmo.\n\nCzy to temat dla Państwa?"
+  },
+  "remonty-wykonczenia": {
+    "tematy": [
+      "{{nazwa_firmy}} – strona internetowa",
+      "Strona internetowa – czy to temat dla Państwa?",
+      "Strona z realizacjami wnętrz"
+    ],
+    "mail1": "Dzień dobry,\n\ngdy ktoś wpisze w Google „wykończenia mieszkań {{miasto}}”, może trafić na wizytówkę firmy {{nazwa_firmy}}, ale nie znajdzie Państwa strony internetowej.\n\nPrzed wyceną klienci zwykle chcą zobaczyć zdjęcia wykończonych wnętrz, zakres prac i terminy. Gdy tego nie znajdą, wysyłają zapytania do kilku ekip naraz albo wybierają tę, której realizacje obejrzeli na stronie.\n\nCzy byliby Państwo zainteresowani taką stroną? Jeśli tak, przygotujemy jej demo, zupełnie za darmo i bez zobowiązań.",
+    "fu1": "Dzień dobry,\n\nwracam krótko do poprzedniej wiadomości. Przy wykończeniu mieszkania klient powierza ekipie klucze i spore pieniądze, więc najpierw szuka dowodów: zdjęć przed i po, zakresu prac, opinii. Strona pokazuje to od razu i oszczędza tłumaczenia przy każdej wycenie.\n\nCzy taka strona byłaby dla Państwa interesująca? Jeśli tak, przygotujemy demo, całkowicie za darmo. Wystarczy krótka odpowiedź.",
+    "fu2": "Dzień dobry,\n\nto ostatnia wiadomość w tej sprawie. Jeśli firma {{nazwa_firmy}} chciałaby mieć stronę pod kątem osób, które szukają ekipy do wykończenia mieszkania, przygotujemy jej demo zupełnie za darmo.\n\nCzy to temat dla Państwa?"
+  },
+  "sale-weselne": {
+    "tematy": [
+      "{{nazwa_firmy}} – strona internetowa",
+      "Strona internetowa – czy to temat dla Państwa?",
+      "Strona sali weselnej"
+    ],
+    "mail1": "Dzień dobry,\n\ngdy ktoś wpisze w Google „sala weselna {{miasto}}”, może trafić na wizytówkę firmy {{nazwa_firmy}}, ale nie znajdzie Państwa strony internetowej.\n\nZanim pary umówią się na oglądanie sali, zwykle porównują zdjęcia, liczbę miejsc, menu i wolne terminy. Gdy tego nie znajdą, dzwonią z tymi samymi pytaniami albo wybierają salę, która ma to na stronie. Strona przydaje się też poza sezonem, gdy ktoś szuka sali na komunię albo imprezę firmową.\n\nCzy byliby Państwo zainteresowani taką stroną? Jeśli tak, przygotujemy jej demo, zupełnie za darmo i bez zobowiązań.",
+    "fu1": "Dzień dobry,\n\nwracam krótko do poprzedniej wiadomości. Pytania o wolne terminy i cenę za osobę wracają przy każdej parze. Strona z galerią, pojemnością sali i przykładowym menu odpowiada na nie z góry, a dzwonią osoby, które już wiedzą, czego chcą.\n\nCzy taka strona byłaby dla Państwa interesująca? Jeśli tak, przygotujemy demo, całkowicie za darmo. Wystarczy krótka odpowiedź.",
+    "fu2": "Dzień dobry,\n\nto ostatnia wiadomość w tej sprawie. Jeśli firma {{nazwa_firmy}} chciałaby mieć stronę pod kątem par, które szukają sali na wesele, przygotujemy jej demo zupełnie za darmo.\n\nCzy to temat dla Państwa?"
+  },
+  "salony-meblowe": {
+    "tematy": [
+      "{{nazwa_firmy}} – strona internetowa",
+      "Strona internetowa – czy to temat dla Państwa?",
+      "Strona salonu meblowego"
+    ],
+    "mail1": "Dzień dobry,\n\ngdy ktoś wpisze w Google „salon meblowy {{miasto}}”, może trafić na wizytówkę firmy {{nazwa_firmy}}, ale nie znajdzie Państwa strony internetowej.\n\nPrzed wizytą w salonie klienci zwykle chcą przejrzeć modele, tkaniny i orientacyjne ceny. Gdy tego nie znajdą, dzwonią z pytaniami albo jadą do salonu, którego kolekcję obejrzeli wcześniej na stronie.\n\nCzy byliby Państwo zainteresowani taką stroną? Jeśli tak, przygotujemy jej demo, zupełnie za darmo i bez zobowiązań.",
+    "fu1": "Dzień dobry,\n\nwracam krótko do poprzedniej wiadomości. Klient, który obejrzy narożnik i tkaniny w domu, przyjeżdża do salonu z konkretnym pytaniem, a nie tylko się rozejrzeć. Strona z katalogiem pokazuje kolekcję także osobom, które jeszcze nie znają salonu.\n\nCzy taka strona byłaby dla Państwa interesująca? Jeśli tak, przygotujemy demo, całkowicie za darmo. Wystarczy krótka odpowiedź.",
+    "fu2": "Dzień dobry,\n\nto ostatnia wiadomość w tej sprawie. Jeśli firma {{nazwa_firmy}} chciałaby mieć stronę pod kątem osób, które szukają narożnika albo mebli do domu, przygotujemy jej demo zupełnie za darmo.\n\nCzy to temat dla Państwa?"
+  },
+  "schody": {
+    "tematy": [
+      "{{nazwa_firmy}} – strona internetowa",
+      "Strona internetowa – czy to temat dla Państwa?",
+      "Strona z realizacjami schodów"
+    ],
+    "mail1": "Dzień dobry,\n\ngdy ktoś wpisze w Google „schody drewniane {{miasto}}”, może trafić na wizytówkę firmy {{nazwa_firmy}}, ale nie znajdzie Państwa strony internetowej.\n\nPrzed zapytaniem o wycenę klienci zwykle chcą zobaczyć wykonane schody, gatunki drewna i przebieg zamówienia od pomiaru do montażu. Gdy tego nie znajdą, pytają kilka stolarni naraz albo wybierają tę, której realizacje obejrzeli na stronie.\n\nCzy byliby Państwo zainteresowani taką stroną? Jeśli tak, przygotujemy jej demo, zupełnie za darmo i bez zobowiązań.",
+    "fu1": "Dzień dobry,\n\nwracam krótko do poprzedniej wiadomości. Schody wybiera się raz na cały dom, często razem z architektem albo wykonawcą. Stronę z galerią realizacji łatwo im przesłać dalej, a samej wizytówki w Mapach już nie.\n\nCzy taka strona byłaby dla Państwa interesująca? Jeśli tak, przygotujemy demo, całkowicie za darmo. Wystarczy krótka odpowiedź.",
+    "fu2": "Dzień dobry,\n\nto ostatnia wiadomość w tej sprawie. Jeśli firma {{nazwa_firmy}} chciałaby mieć stronę pod kątem osób, które budują dom i szukają schodów, przygotujemy jej demo zupełnie za darmo.\n\nCzy to temat dla Państwa?"
+  },
+  "suknie-slubne": {
+    "tematy": [
+      "{{nazwa_firmy}} – strona internetowa",
+      "Strona internetowa – czy to temat dla Państwa?",
+      "Strona z kolekcją sukien"
+    ],
+    "mail1": "Dzień dobry,\n\ngdy ktoś wpisze w Google „suknie ślubne {{miasto}}”, może trafić na wizytówkę firmy {{nazwa_firmy}}, ale nie znajdzie Państwa strony internetowej.\n\nPrzed umówieniem przymiarki przyszłe panny młode zwykle przeglądają kolekcje, sprawdzają przedział cen i to, jak się zapisać. Gdy tego nie znajdą, piszą z tymi samymi pytaniami albo umawiają się tam, gdzie wcześniej obejrzały suknie na stronie.\n\nCzy byliby Państwo zainteresowani taką stroną? Jeśli tak, przygotujemy jej demo, zupełnie za darmo i bez zobowiązań.",
+    "fu1": "Dzień dobry,\n\nwracam krótko do poprzedniej wiadomości. Przyszłe panny młode zwykle zapisują się na przymiarki w kilku salonach i wybierają je po zdjęciach kolekcji. Strona z galerią sukien i zapisem na przymiarkę pomaga salonowi trafić na tę krótką listę.\n\nCzy taka strona byłaby dla Państwa interesująca? Jeśli tak, przygotujemy demo, całkowicie za darmo. Wystarczy krótka odpowiedź.",
+    "fu2": "Dzień dobry,\n\nto ostatnia wiadomość w tej sprawie. Jeśli firma {{nazwa_firmy}} chciałaby mieć stronę pod kątem przyszłych panien młodych, które wybierają salon, przygotujemy jej demo zupełnie za darmo.\n\nCzy to temat dla Państwa?"
+  }
+}
