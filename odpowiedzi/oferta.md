@@ -1,18 +1,23 @@
 # Oferta
 
-Uzupełnia Mateusz (plik w folderze StykPoczta na Windowsie; instalator nie nadpisuje go przy aktualizacji).
+Źródło: stykcompany.pl (sprawdzone 15.12.2026) i ustalenia Mateusza z 15.12.2026. Plik leży w folderze StykPoczta na Windowsie;
+instalator nie nadpisuje go przy aktualizacji, więc zmiany cen wpisuj tam.
 Wszystko, co ma znacznik [DO UZUPEŁNIENIA], asystent traktuje jak nieistniejące i nie podaje klientom.
 
-- Firma i marka w mailach: Styk Company (strony internetowe dla lokalnych firm). [DO UZUPEŁNIENIA: czy w mailach używać nazwy StykDesign?]
-- Co robimy: strony internetowe dla lokalnych firm (wizytówki i strony z ofertą, realizacjami, kontaktem), widoczne w Google i na telefonach.
-  Dodatkowo: pozycjonowanie w Google i Mapach, optymalizacja pod wyszukiwarki AI, automatyzacje, StykNFC (zbieranie opinii w Google).
-- Darmowe demo: bezpłatne i bez zobowiązań. Na podstawie informacji od klienta przygotowujemy wstępną wersję strony do obejrzenia.
-- Czas przygotowania demo: [DO UZUPEŁNIENIA, np. 3 dni robocze]
-- Czas wykonania całej strony po akceptacji: [DO UZUPEŁNIENIA]
-- Cena strony: [DO UZUPEŁNIENIA, np. od … zł netto za stronę jednostronicową, od … zł za kilka podstron]
-- Domena i hosting: [DO UZUPEŁNIENIA: czy w cenie, ile kosztują w kolejnych latach]
-- Opieka/abonament po starcie: [DO UZUPEŁNIENIA]
-- Płatność: [DO UZUPEŁNIENIA, np. 50% zaliczki, reszta po odbiorze]
-- Faktura VAT: [DO UZUPEŁNIENIA]
-- Przykładowe realizacje (link): [DO UZUPEŁNIENIA] (link trzeba też dopisać do „dozwolone_linki” w ustawienia.json, inaczej odpowiedź z linkiem idzie jako szkic)
+- Firma i marka w mailach: StykCompany (strony internetowe i widoczność w Google dla lokalnych firm). Maile podpisuje Mateusz Lech, StykCompany.
+- Darmowe demo: bezpłatne i bez zobowiązań. Klient dostaje demo w ciągu 2 dni od prośby o nie (od wiadomości, w której prosi o demo).
+- Strona internetowa (wersja Start): od 1 900 zł, strona jednostronicowa albo do 5 podstron. Projekt od zera, bez szablonów,
+  teksty, wersja na telefon, formularz i przycisk „Zadzwoń”, przygotowanie pod Google (tytuły, opisy, mapa strony).
+  Wycena na piśmie, dwie rundy poprawek. Nie doliczamy VAT.
+- Czas wykonania strony do 5 podstron: 7 dni od pierwszej płatności i przekazania materiałów (logo, zdjęcia, dane).
+  Większe strony i sklepy: termin w wycenie.
+- Płatność za samą stronę: 50% zaliczki przed startem (rezerwuje termin), 50% przed publikacją.
+- Domena i hosting: płaci klient bezpośrednio dostawcy. Zakładamy je na klienta, ma dostęp do wszystkiego i może zmienić dostawcę.
+- Opieka nad stroną: dodatkowo, od 100 zł miesięcznie (dobrowolna).
+- Pozycjonowanie (widoczność w Google): od 490 zł miesięcznie (dobrowolne).
+- Pakiet „Strona i widoczność w Google”: 1 490 zł miesięcznie w pierwszym roku (strona spłacana w 12 ratach), od 13. miesiąca 1 290 zł
+  miesięcznie; w cenie opieka, pozycjonowanie, wizytówka Google, miesięczny raport. Minimum 6 miesięcy, potem miesiąc wypowiedzenia.
+  Szczegóły: stykcompany.pl/pakiet.
+- Sklep internetowy: wycena indywidualna.
+- Strona z ofertą: stykcompany.pl (link podawaj tylko w szkicu albo gdy jest w „dozwolone_linki” w ustawienia.json).
 - Rozmowy: telefoniczne, ok. 20 minut; Mateusz dzwoni do klienta.

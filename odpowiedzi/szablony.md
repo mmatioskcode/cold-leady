@@ -6,7 +6,7 @@ Wzory, nie gotowce: dopasuj do wiadomości klienta (branża, jego pytanie, imię
 
 Dzień dobry,
 
-dziękuję za odpowiedź. Demo to wstępna wersja strony przygotowana pod Państwa firmę: zobaczą Państwo, jak mogłaby wyglądać, zanim cokolwiek zdecydują. Jest bezpłatne i do niczego nie zobowiązuje.
+dziękuję za odpowiedź. Demo to wstępna wersja strony przygotowana pod Państwa firmę: zobaczą Państwo, jak mogłaby wyglądać, zanim cokolwiek zdecydują. Jest bezpłatne, do niczego nie zobowiązuje i przygotowuję je w ciągu 2 dni.
 
 Żeby demo pasowało do firmy, proszę o kilka informacji:
 1. Jakie usługi lub produkty są dla Państwa najważniejsze?
@@ -19,11 +19,11 @@ Jeśli wygodniej to omówić telefonicznie, mogę zadzwonić, np. we wtorek 16.1
 
 Dzień dobry,
 
-dziękuję za informacje i materiały. Przygotuję demo strony dla firmy {nazwa firmy z cytatu} i prześlę je w ciągu {czas przygotowania demo z oferty}. Jeśli coś będzie do zmiany, poprawimy to przed jakąkolwiek decyzją.
+dziękuję za informacje i materiały. Przygotuję demo strony dla firmy {nazwa firmy z cytatu} i prześlę je w ciągu 2 dni. Jeśli coś będzie do zmiany, poprawimy to przed jakąkolwiek decyzją.
 
 Gdyby chcieli Państwo coś jeszcze dodać, np. cennik usług albo godziny otwarcia, proszę po prostu odpisać.
 
-(W szkicu wpisz realne wartości. Jeśli w ofercie brak czasu przygotowania demo, napisz „w ciągu kilku dni roboczych” i zaznacz to w notatce.)
+(W szkicu wpisz prawdziwą nazwę firmy z cytatu albo pomiń ją, jeśli jej nie znasz.)
 
 ## C. Prośba o rozmowę bez terminu (akcja: odpowiedz)
 
@@ -54,8 +54,12 @@ Dzień dobry,
 
 Jeśli to dla Państwa ciekawe, przygotuję bezpłatne demo strony, żeby było widać, jak mogłoby to wyglądać u Państwa. Wystarczy krótka odpowiedź.
 
-## F. Pytanie o cenę (akcja: szkic)
+## F. Pytanie o cenę (akcja: szkic – zatwierdza Mateusz)
 
 Dzień dobry,
 
-{jeśli w ofercie są ceny: zakres cen dla takiej strony i co obejmuje; jeśli nie ma – NIE wymyślaj, zostaw zdanie ogólne:} Cena zależy od liczby podstron i funkcji. Najprościej będzie, jeśli najpierw przygotuję bezpłatne demo, a do niego dołączę konkretną wycenę.
+strona do 5 podstron kosztuje od 1 900 zł (nie doliczamy VAT): projekt od zera, teksty, wersja na telefon i przygotowanie pod Google. Jest gotowa w 7 dni od zaliczki i przekazania materiałów. Domenę i hosting zakładamy na Państwa i płacą Państwo bezpośrednio dostawcy, a opieka nad stroną jest dobrowolna, od 100 zł miesięcznie.
+
+Najprościej będzie, jeśli najpierw przygotuję bezpłatne demo – w ciągu 2 dni zobaczą Państwo, jak strona mogłaby wyglądać. Wystarczy krótka odpowiedź.
+
+(Podawaj tylko kwoty z części „Oferta”. Pakiet miesięczny z pozycjonowaniem wspominaj, gdy klient pyta o widoczność w Google albo płatność w ratach.)

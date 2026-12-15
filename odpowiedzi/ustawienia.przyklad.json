@@ -4,7 +4,7 @@
   "imap_port": 993,
   "smtp_host": "WPISZ_SERWER_POCZTY",
   "smtp_port": 465,
-  "podpis": "Pozdrawiam\nMateusz Lech",
+  "podpis": "Pozdrawiam\nMateusz Lech\nStykCompany",
   "nadawca_nazwa": "Mateusz Lech",
   "model": "",
   "dozwolone_linki": [],
