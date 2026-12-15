@@ -1,6 +1,6 @@
 """Wysyłka cold maili StykCompany: sekwencja 3 maili (mail 1, FU1 po 3 dniach rob., FU2 po kolejnych 4) z własnych skrzynek (SMTP/IMAP: Hostido, domena.pl lub inny serwer).
 
-Działa w GitHub Actions (workflow „Wysyłka”), co 30 min w oknie pon–pt. Każdy przebieg produkcyjny:
+Działa w GitHub Actions (workflow „Wysyłka”), co 30 min w oknie 8–16: w rozgrzewce codziennie, potem pon–sob bez świąt. Każdy przebieg produkcyjny:
   1. importuje nowe leady z plików WEJSCIE/<id_artefaktu>__*.csv (odszyfrowane partie z workflow „Cold leady”),
   2. uzgadnia stan z księgą w skrzynkach (folder IMAP „Cold-wyslane”: kopia każdego wysłanego maila) – utrata/cofnięcie stanu
      w Actions nie powoduje drugiego maila 1 do tej samej firmy,
@@ -541,18 +541,36 @@ def pilnuj_progow(db):
     return flaga(db, "stop")
 
 
+def wiek_domeny(db, d, dzis):
+    """Liczba dni, w których domena naprawdę wysłała maile (sucho/test/pauza się nie liczą)."""
+    return db.execute("SELECT COUNT(DISTINCT substr(kiedy,1,10)) FROM wysylki WHERE nadawca LIKE ? AND wynik IN ('ok','odbicie')"
+                      " AND substr(kiedy,1,10) < ?", ("%@" + d, dzis.isoformat())).fetchone()[0]
+
+
+def rozgrzana(wiek):
+    return wiek >= RAMPA[-1][0] + 5
+
+
+def dzien_wysylki(db, konta, dzis):
+    """Decyzja Mateusza 15.12: dopóki któraś domena się rozgrzewa, wysyłka codziennie (także niedziele i święta);
+    gdy wszystkie są rozgrzane – pon–sob bez świąt."""
+    domeny = {domena(n) for k in konta for n in k["nadawcy"] if not zakazana(n)}
+    if any(not rozgrzana(wiek_domeny(db, d, dzis)) for d in domeny):
+        return True
+    return dzis.weekday() < 6 and dzis not in swieta(dzis.year)
+
+
 def limit_domeny(db, d, dzis):
-    """Limit dzienny domeny. Wiek = liczba dni, w których domena naprawdę wysłała maile (sucho/test/pauza się nie liczą)."""
+    """Limit dzienny domeny wg rampy od wieku domeny (dni realnej wysyłki)."""
     r = db.execute("SELECT pauza_do FROM domeny WHERE domena=?", (d,)).fetchone()
     if r and r["pauza_do"] and r["pauza_do"] >= dzis.isoformat():
         return 0
-    wiek = db.execute("SELECT COUNT(DISTINCT substr(kiedy,1,10)) FROM wysylki WHERE nadawca LIKE ? AND wynik IN ('ok','odbicie')"
-                      " AND substr(kiedy,1,10) < ?", ("%@" + d, dzis.isoformat())).fetchone()[0]
+    wiek = wiek_domeny(db, d, dzis)
     lim = RAMPA[0][1]
     for od, l in RAMPA:
         if wiek >= od:
             lim = l
-    if wiek >= RAMPA[-1][0] + 5:
+    if rozgrzana(wiek):
         lim = LIMIT_DOMENA
     return min(lim, LIMIT_DOMENA)
 
@@ -878,7 +896,7 @@ def main(smtp_factory=None, imap_factory=None, sleep=time.sleep, now=None):
     if stop:
         log("STOP: wysyłka zatrzymana (odbicia ponad próg). Sprawdź i uruchom ręcznie z wznow=tak.")
         kod = 2
-    elif not roboczy(t.date()) or not (OKNO[0] <= t.hour < OKNO[1]):
+    elif not dzien_wysylki(db, konta, t.date()) or not (OKNO[0] <= t.hour < OKNO[1]):
         log("Poza oknem wysyłki – tylko import i skrzynki")
     else:
         wysylaj(db, konta, sekw, kk, t.date(), zle, tryb, sleep=sleep)

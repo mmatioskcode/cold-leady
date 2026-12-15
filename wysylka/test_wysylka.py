@@ -621,3 +621,16 @@ def test_podpis_dkim_wlasnym_kluczem(S, monkeypatch):
         assert b"d=gostykcompany.pl" in raw and b"s=styk" in raw
         assert dkim.verify(raw, dnsfunc=lambda name, timeout=5: ("v=DKIM1; k=rsa; p=" + pub).encode()
                            if name == b"styk._domainkey.gostykcompany.pl." else None)
+
+
+def test_rozgrzewka_codziennie_potem_pon_sob(S):
+    db = S.w.baza("produkcja", True)
+    konta = [{"login": "kontakt@gostykcompany.pl", "nadawcy": ["kontakt@gostykcompany.pl"]}]
+    nd, swieto, sob = dt.date(2026, 12, 20), dt.date(2026, 12, 25), dt.date(2026, 12, 19)
+    assert S.w.dzien_wysylki(db, konta, nd) and S.w.dzien_wysylki(db, konta, swieto)      # rozgrzewka: także niedziela i święto
+    for i in range(35):                                                                   # 35 dni realnej wysyłki = rozgrzana
+        db.execute("INSERT INTO wysylki(email,krok,nadawca,konto,kiedy,msgid,wynik) VALUES(?,?,?,?,?,?,?)",
+                   ("x@x.pl", 1, "kontakt@gostykcompany.pl", "k", (dt.date(2026, 11, 1) + dt.timedelta(days=i)).isoformat() + "T09:00:00+01:00",
+                    f"<r{i}@x>", "ok"))
+    assert S.w.limit_domeny(db, "gostykcompany.pl", nd) == S.w.LIMIT_DOMENA
+    assert S.w.dzien_wysylki(db, konta, sob) and not S.w.dzien_wysylki(db, konta, nd) and not S.w.dzien_wysylki(db, konta, swieto)

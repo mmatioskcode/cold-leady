@@ -10,7 +10,7 @@ name: Wysyłka
 # Trwała księga wysłanych maili leży w skrzynkach nadawców (folder Cold-wyslane, w Dovecocie INBOX.Cold-wyslane), więc cofnięty stan nie powoduje drugiego maila 1.
 on:
   schedule:
-    - cron: '7,37 6-15 * * 1-5'     # co 30 min, ok. 7:00–16:30 czasu PL zimą (8–17:30 latem); skrypt sam pilnuje okna 8–16 i świąt
+    - cron: '7,37 6-15 * * *'       # co 30 min codziennie, ok. 7:00–16:30 czasu PL zimą; skrypt sam pilnuje okna 8–16 i dni (rozgrzewka codziennie, potem pon–sob)
   workflow_dispatch:
     inputs:
       tryb:
