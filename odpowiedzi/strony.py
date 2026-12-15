@@ -27,7 +27,8 @@ Kroki:
    (wizytówka Google, Facebook, katalogi firm), sprawdź je przez WebSearch/WebFetch i użyj prawdziwych informacji. Jeśli to zupełnie
    nowa firma bez śladów – brief z danych i typowej oferty branży, teksty od zera.
 3. Wybierz wzór: {wzory}
-4. Użyj skilla frontend-design (narzędzie Skill), żeby zaprojektować stronę.
+4. Użyj skilla frontend-design (narzędzie Skill), żeby zaprojektować stronę. Narzędzia 21st.dev i Higgsfield (MCP) – jeśli są
+   dostępne – używaj tak, jak mówi prompt projektanta.
 5. Zbuduj stronę w folderze strona/: plik strona/index.html (CSS w środku albo w strona/, bez zewnętrznych skryptów; czcionki
    z Google Fonts dozwolone). Obrazy tylko własne (SVG, gradienty) albo z folderu wzoru – skopiuj je do strona/.
 {poprawki}
@@ -37,6 +38,43 @@ Prompt projektanta (najważniejsze wytyczne):
 ---
 {prompt}
 ---"""
+
+
+# Tylko narzędzia 21st.dev (animacje/komponenty) i Higgsfield (zdjęcia). Inne konektory (np. Gmail) zostają zablokowane:
+# w trybie -p narzędzie spoza listy jest odrzucane, więc treść maila klienta nie uruchomi niczego innego.
+MCP_DOZWOLONE = ["mcp__21st", "mcp__claude_ai_21st", "mcp__21st__find", "mcp__claude_ai_21st__find", "mcp__21st__check", "mcp__claude_ai_21st__check",
+                 "mcp__Higgsfield__generate_image", "mcp__claude_ai_Higgsfield__generate_image",
+                 "mcp__Higgsfield__jobs_wait", "mcp__claude_ai_Higgsfield__jobs_wait",
+                 "mcp__Higgsfield__show_generation_by_ids", "mcp__claude_ai_Higgsfield__show_generation_by_ids",
+                 "mcp__Higgsfield__upscale_image", "mcp__claude_ai_Higgsfield__upscale_image",
+                 "mcp__Higgsfield__remove_background", "mcp__claude_ai_Higgsfield__remove_background",
+                 "mcp__Higgsfield__estimate_image_cost", "mcp__claude_ai_Higgsfield__estimate_image_cost",
+                 "mcp__Higgsfield__balance", "mcp__claude_ai_Higgsfield__balance"]
+ZDALNY_PLIK = re.compile(r"""(src|href|poster)\s*=\s*["'](https?://[^"'\s>]+?\.(?:jpe?g|png|webp|gif|avif|mp4|webm|svg)(?:\?[^"'\s>]*)?)["']""", re.I)
+
+
+def pobierz_zasoby(folder):
+    """Zdjęcia/filmy z Higgsfield i innych adresów pobiera do strona/media/ i podmienia adresy (strona nie zależy od cudzych linków)."""
+    ix = os.path.join(folder, "index.html")
+    with open(ix, encoding="utf-8", errors="replace") as f:
+        h = f.read()
+    os.makedirs(os.path.join(folder, "media"), exist_ok=True)
+    mapa = {}
+    for m in ZDALNY_PLIK.finditer(h):
+        url = m.group(2)
+        if url in mapa or "fonts.g" in url:
+            continue
+        nazwa = "media/" + re.sub(r"[^a-zA-Z0-9.]+", "-", url.split("?")[0].rsplit("/", 1)[-1])[-60:]
+        try:
+            with urllib.request.urlopen(url, timeout=60) as o, open(os.path.join(folder, nazwa), "wb") as f:
+                f.write(o.read(30_000_000))
+            mapa[url] = nazwa
+        except Exception:
+            pass
+    for url, nazwa in mapa.items():
+        h = h.replace(url, nazwa)
+    with open(ix, "w", encoding="utf-8") as f:
+        f.write(h)
 
 
 def slug(firma):
@@ -71,8 +109,9 @@ def zbuduj(dom, katalog, dane, claude_sciezka, model="", timeout=2400, runner=No
         runner(katalog, tekst)
     else:
         cmd = [claude_sciezka, "-p", "--output-format", "json", "--permission-mode", "acceptEdits",
-               "--allowedTools", "Read,Write,Edit,MultiEdit,Glob,Grep,WebSearch,WebFetch,Skill,TodoWrite",
-               "--disallowedTools", "Bash,mcp__*", "--max-turns", "80", "--no-session-persistence"]
+               "--allowedTools", ",".join(["Read", "Write", "Edit", "MultiEdit", "Glob", "Grep", "WebSearch", "WebFetch", "Skill",
+                                           "TodoWrite"] + MCP_DOZWOLONE),
+               "--disallowedTools", "Bash", "--max-turns", "120", "--no-session-persistence"]
         if wz:
             cmd += ["--add-dir", kat_wz]
         if model:
@@ -98,6 +137,7 @@ def zbuduj(dom, katalog, dane, claude_sciezka, model="", timeout=2400, runner=No
             wynik = json.load(f)
     except (OSError, ValueError):
         pass
+    pobierz_zasoby(os.path.dirname(ix))
     with open(ix, encoding="utf-8", errors="replace") as f:
         powod = sprawdz_html(f.read(), dane.get("firma", ""))
     if powod:
