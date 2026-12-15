@@ -39,7 +39,12 @@ OKNO = (int(os.environ.get("OKNO_OD") or "8"), 21 if DOKONCZ else int(os.environ
 PRZEBIEG_MIN = 38.0 if DOKONCZ else float(os.environ.get("PRZEBIEG_MIN") or "27")
 CO_ILE_MIN = 30                                   # co ile minut startuje przebieg (cron)
 ODSTEP = (float(os.environ.get("ODSTEP_MIN_S", "4")), float(os.environ.get("ODSTEP_MAX_S", "60")))
-PROG_ODBIC = float(os.environ.get("PROG_ODBIC", "0.02"))
+# Progi odbić (decyzja 15.12: bez płatnej weryfikacji, a pojedyncze odbicia przy małej próbie nie mogą blokować wysyłki).
+# Domena: pauza 3 dni przy >8% z min. 40 wysyłek albo przy 4 odbiciach z mniejszej liczby.
+# Całość: wstrzymanie, gdy w 7 dniach >6% z min. 200 wysyłek; wraca samo, gdy odsetek spadnie (stare wysyłki wypadają z okna).
+PROG_ODBIC = float(os.environ.get("PROG_ODBIC") or "0.08")
+PROG_STOP = float(os.environ.get("PROG_STOP") or "0.06")
+MIN_STOP = 200
 AKCEPTUJ_WERYFIKACJE = set(os.environ.get("AKCEPTUJ_WERYFIKACJE", "ok,valid,nie_sprawdzono").split(","))
 FOLDER_KSIEGA = "Cold-wyslane"
 KSIEGA_DNI = 45
@@ -530,16 +535,18 @@ def pilnuj_progow(db):
         a[1] += o or 0
     for d, (n, o) in po_dom.items():
         # w pierwszych dniach domena ma mało wysyłek, więc wtedy próg bezwzględny: 3 odbicia
-        if (n >= 50 and o / n > PROG_ODBIC) or (n < 50 and o >= 3):
+        if (n >= 40 and o / n > PROG_ODBIC) or (n < 40 and o >= 4):
             r = db.execute("SELECT pauza_do FROM domeny WHERE domena=?", (d,)).fetchone()
             if not (r and r["pauza_do"] and r["pauza_do"] >= dzis):
                 db.execute("INSERT OR REPLACE INTO domeny VALUES(?,?,?)",
-                           (d, (teraz().date() + dt.timedelta(days=7)).isoformat(), f"odbicia {o}/{n}"))
+                           (d, (teraz().date() + dt.timedelta(days=3)).isoformat(), f"odbicia {o}/{n}"))
                 licz["pauzy_domen"] += 1
     n = sum(v[0] for v in po_dom.values())
     o = sum(v[1] for v in po_dom.values())
-    if n >= 100 and o / n > PROG_ODBIC:
+    if n >= MIN_STOP and o / n > PROG_STOP:
         flaga(db, "stop", f"odbicia łącznie {o}/{n} w 7 dni ({dzis})")
+    else:
+        flaga(db, "stop", usun=True)                  # samo wznawia, gdy odsetek wróci poniżej progu
     db.commit()
     return flaga(db, "stop")
 
@@ -908,7 +915,7 @@ def main(smtp_factory=None, imap_factory=None, sleep=time.sleep, now=None):
     t = teraz()
     kod = 0
     if stop:
-        log("STOP: wysyłka zatrzymana (odbicia ponad próg). Sprawdź i uruchom ręcznie z wznow=tak.")
+        log("STOP: wysyłka wstrzymana (odbicia ponad próg w 7 dniach) – wznowi się sama, gdy odsetek spadnie.")
         kod = 2
     elif not dzien_wysylki(db, konta, t.date()) or not (OKNO[0] <= t.hour < OKNO[1]):
         log("Poza oknem wysyłki – tylko import i skrzynki")

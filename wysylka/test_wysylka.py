@@ -435,15 +435,19 @@ def test_stop_i_wznow(S, monkeypatch):
     zapisz_leady(S.wej, "7__g.csv", [{"email": f"firma{i}@example.pl", "firma": f"Firma {i}"} for i in range(30)])
     S.run(PON, 7)
     db = S.db()
-    for i in range(120):
-        db.execute("INSERT INTO wysylki(email,krok,nadawca,konto,kiedy,msgid,wynik) VALUES(?,?,?,?,?,?,?)",
-                   (f"a{i}@x.pl", 1, "kontakt@zzz.pl", "k", "2026-12-14T07:00:00+01:00", f"<m{i}@x>", "odbicie" if i < 5 else "ok"))
-    db.commit()
-    assert S.run(PON, 10) == 2 and S.zb.maile == []
-    db.execute("DELETE FROM wysylki WHERE nadawca='kontakt@zzz.pl'")
-    db.commit()
-    monkeypatch.setenv("WZNOW", "tak")
-    assert S.run(PON, 10, 30) == 0 and S.zb.maile
+    def historia(ile, odbic):
+        db.execute("DELETE FROM wysylki WHERE nadawca='kontakt@zzz.pl'")
+        for i in range(ile):
+            db.execute("INSERT INTO wysylki(email,krok,nadawca,konto,kiedy,msgid,wynik) VALUES(?,?,?,?,?,?,?)",
+                       (f"a{i}@x.pl", 1, "kontakt@zzz.pl", "k", "2026-12-14T07:00:00+01:00", f"<m{i}@x>", "odbicie" if i < odbic else "ok"))
+        db.commit()
+    historia(120, 5)                                  # 4% przy 120 wysyłkach: za mała próba, wysyłka idzie dalej
+    assert S.run(PON, 10) == 0 and S.zb.maile
+    S.zb.maile.clear()
+    historia(250, 20)                                 # 8% przy 250: wstrzymanie
+    assert S.run(PON, 10, 20) == 2 and S.zb.maile == []
+    historia(250, 5)                                  # odsetek spadł: wznawia się samo, bez WZNOW
+    assert S.run(PON, 10, 40) == 0 and S.zb.maile
 
 
 def test_swieta():
