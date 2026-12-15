@@ -1,6 +1,6 @@
 """Testy wysyłki na atrapie: prawdziwy serwer SMTP (aiosmtpd, lokalnie) + udawane skrzynki IMAP (INBOX, Junk, księga).
 Uruchom: python -m pytest -q test_wysylka.py"""
-import csv, datetime as dt, email, importlib, json, os, shutil, smtplib, socket, sqlite3, sys
+import csv, datetime as dt, email, importlib, json, os, shutil, smtplib, socket, ssl, sqlite3, sys
 from collections import Counter
 from email import policy
 from email.message import EmailMessage
@@ -527,6 +527,7 @@ def test_serwer_per_konto_i_brak_serwera(S, monkeypatch):
         hosty.append(("smtp", host, port)); raise Stop
     monkeypatch.setattr(S.w.imaplib, "IMAP4_SSL", imap)
     monkeypatch.setattr(S.w.smtplib, "SMTP_SSL", smtp)
+    monkeypatch.setattr(S.w.smtplib, "SMTP", smtp)            # port 587 = STARTTLS
     for k in konta:
         with pytest.raises(Stop):
             S.w.polacz_imap(k, None)
@@ -566,3 +567,24 @@ def test_tryb_test_zle_konto_nie_zatrzymuje_reszty(S, monkeypatch):
     assert len(S.zb.maile) == 3                             # drugie konto i tak wysłało mail 1, FU1, FU2
     monkeypatch.setenv("KONTA_JSON", json.dumps([{"login": "a@b.pl", "nadawcy": ["a@b.pl"]}]))
     assert S.w.wczytaj_konta()[0]["haslo"] == "wspolne"     # spacje i enter z wklejonego sekretu obcięte
+
+
+def test_smtp_465_bez_ssl_przechodzi_na_starttls_587(S, monkeypatch):
+    proby = []
+
+    def ssl_zle(host, port, **kw):
+        proby.append(("ssl", host, port))
+        raise ssl.SSLError("WRONG_VERSION_NUMBER")
+
+    class Zwykly:
+        def __init__(self, host, port, **kw):
+            proby.append(("plain", host, port))
+
+        def starttls(self, **kw):
+            proby.append(("starttls",))
+    monkeypatch.setattr(S.w.smtplib, "SMTP_SSL", ssl_zle)
+    monkeypatch.setattr(S.w.smtplib, "SMTP", Zwykly)
+    S.w.polacz_smtp("smtp.dpoczta.test", 465, "getstykcompany.pl")
+    S.w.polacz_smtp("smtp.dpoczta.test", 587, "getstykcompany.pl")
+    assert proby == [("ssl", "smtp.dpoczta.test", 465), ("plain", "smtp.dpoczta.test", 587), ("starttls",),
+                     ("plain", "smtp.dpoczta.test", 587), ("starttls",)]

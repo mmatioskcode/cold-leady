@@ -307,11 +307,31 @@ def wypisz(db, em, powod):
     db.execute("UPDATE leady SET status='wypisany', nastepny=NULL WHERE email=?", (em,))
 
 
+def polacz_smtp(host, port, nazwa):
+    """465 = SSL od razu, inny port = STARTTLS. Gdy 465 nie mówi SSL (WRONG_VERSION_NUMBER), próba STARTTLS na 587."""
+    if port == 465:
+        try:
+            return smtplib.SMTP_SSL(host, 465, context=ssl.create_default_context(), timeout=60, local_hostname=nazwa)
+        except ssl.SSLError as e:
+            log("SMTP: 465 bez SSL (" + type(e).__name__ + "), próbuję STARTTLS na 587")
+            port = 587
+    s = smtplib.SMTP(host, port, timeout=60, local_hostname=nazwa)
+    s.starttls(context=ssl.create_default_context())
+    return s
+
+
 def polacz_imap(k, imap_factory):
     if imap_factory:
         return imap_factory(k)
-    im = imaplib.IMAP4_SSL(k.get("imap_host") or IMAP_HOST, int(k.get("imap_port") or IMAP_PORT),
-                           ssl_context=ssl.create_default_context(), timeout=60)
+    host, port = k.get("imap_host") or IMAP_HOST, int(k.get("imap_port") or IMAP_PORT)
+    if port == 993:
+        try:
+            im = imaplib.IMAP4_SSL(host, 993, ssl_context=ssl.create_default_context(), timeout=60)
+        except ssl.SSLError:                    # serwer bez SSL na 993: STARTTLS na 143
+            port = 143
+    if port != 993:
+        im = imaplib.IMAP4(host, port, timeout=60)
+        im.starttls(ssl_context=ssl.create_default_context())
     im.login(k["login"], k["haslo"])
     return im
 
@@ -572,9 +592,7 @@ class Konta:
                 self.smtp[konto] = self.sf(konto)
             else:
                 k = self.konta[konto]
-                s = smtplib.SMTP_SSL(k.get("smtp_host") or SMTP_HOST, int(k.get("smtp_port") or SMTP_PORT),
-                                     context=ssl.create_default_context(), timeout=60,
-                                     local_hostname=domena(konto))
+                s = polacz_smtp(k.get("smtp_host") or SMTP_HOST, int(k.get("smtp_port") or SMTP_PORT), domena(konto))
                 s.login(konto, self.konta[konto]["haslo"])
                 self.smtp[konto] = s
         return self.smtp[konto]
