@@ -68,7 +68,14 @@ PKD = [("komis samochodowy", "4511Z"), ("detailing / oklejanie", "4520Z"), ("kuc
        ("meble na wymiar", "3109Z"), ("remonty i wykończenia", "4333Z"), ("remonty i wykończenia", "4334Z"),
        ("remonty i wykończenia", "4339Z"), ("ogrody", "8130Z"), ("sale weselne", "5621Z"), ("salony meblowe", "4759A"),
        ("medycyna estetyczna", "8622Z"), ("kliniki stomatologiczne", "8623Z"), ("schody", "1623Z"), ("suknie ślubne", "4771Z"),
-       ("deweloperzy", "4110Z"), ("fotowoltaika", "4321Z"), ("przedszkola", "8510Z")]
+       ("fizjoterapia", "8690A"), ("fotowoltaika", "4321Z"), ("przedszkola", "8510Z")]
+# Każde PKD przeglądamy osobno w każdym województwie: jedno zapytanie na cały kraj kończyło się po kilkuset firmach
+# (8 z 14 kodów „skończyło się” w pierwszych dniach), a 16 mniejszych zapytań sięga 16 razy dalej.
+WOJ = ["dolnośląskie", "kujawsko-pomorskie", "lubelskie", "lubuskie", "łódzkie", "małopolskie", "mazowieckie", "opolskie",
+       "podkarpackie", "podlaskie", "pomorskie", "śląskie", "świętokrzyskie", "warmińsko-mazurskie", "wielkopolskie",
+       "zachodniopomorskie"]
+SEGMENTY = [(b, kod, w) for w in WOJ for b, kod in PKD]   # okrążenie: wszystkie branże w województwie, potem następne
+PUSTE_MAKS = int(os.environ.get("PUSTE_MAKS", "8"))   # tyle stron z samymi znanymi firmami = koniec segmentu
 # PKD szersze niż branża: lead tylko, gdy nazwa firmy pasuje (4321Z to wszyscy elektrycy, a sekwencja mówi o fotowoltaice)
 WYMAGA_NAZWY = {"fotowoltaika": re.compile(r"fotowolt|solar|\bpv\b|\boze\b|pomp\w* ciep|energi|słoneczn|slonecz|ekoenerg|green", re.I)}
 # 4520Z dzielimy po nazwie: oklejanie/folie PPF dostają własną sekwencję, reszta to detailing
@@ -387,7 +394,7 @@ def dzien():
     catchall = [stan_ca.get(p_id, 0)]
     limit_catchall = int(CEL_DZIEN * CATCHALL_PROC / 100)
     print(f"Partia {p_id}: zebrane wcześniej {juz}, cel tego przebiegu {CEL}", flush=True)
-    kursory = wczytaj_json("kursory.json", {})      # kod PKD -> {"url": następna strona | None, "strona": nr, "koniec": bool}
+    kursory = wczytaj_json("kursory.json", {})      # "PKD/województwo" -> {"url": następna strona | None, "strona": nr, "koniec": bool}
     os.makedirs(WYNIK, exist_ok=True)
     plik = os.path.join(WYNIK, f"leady_{p_id}_{RUN}.csv")
     # format „Wejście z leadgenu” z planu wysyłki + kolumny dodatkowe
@@ -435,19 +442,23 @@ def dzien():
             r["klasa"] = "A" if r["email"].split("@")[1] in FREE and r["telefon"] else "B"
             leady.append(r); maile.add(skrot(r["email"])); licz["leady"] += 1
 
-    aktywne = [p for p in PKD if not kursory.get(p[1], {}).get("koniec")]
+    kursory = {k: v for k, v in kursory.items() if "/" in k}   # stare kursory „całego kraju” nie pasują do segmentów
+    aktywne = [s for s in SEGMENTY if not kursory.get(f"{s[1]}/{s[2]}", {}).get("koniec")]
     if not aktywne:                                  # wszystko przejrzane: zaczynamy od początku (nowe firmy, zmiany zgód)
-        kursory, aktywne = {}, list(PKD)
+        kursory, aktywne = {}, list(SEGMENTY)
+    przes = (int(RUN) if str(RUN).isdigit() else 0) % max(1, len(aktywne))   # każdy przebieg zaczyna gdzie indziej
+    aktywne = aktywne[przes:] + aktywne[:przes]
     stop = ""
     while aktywne and not stop:
-        for branza, kod in list(aktywne):
+        for seg in list(aktywne):
+            branza, kod, woj = seg
             if len(leady) >= CEL: stop = "cel"; break
             if minuty() > MAKS_MINUT: stop = "czas"; break
             if PRZERWA[0]: stop = "przerwa serwisowa CEIDG"; break
             if koszt() > LIMIT_USD: stop = "koszt"; break
-            k = kursory.setdefault(kod, {"url": None, "strona": 1, "koniec": False})
-            d = ceidg(k["url"]) if k["url"] else ceidg("/firmy", {"pkd": kod, "status": "AKTYWNY", "limit": NA_STRONE,
-                                                                  "page": k["strona"]})
+            k = kursory.setdefault(f"{kod}/{woj}", {"url": None, "strona": 1, "koniec": False})
+            d = ceidg(k["url"]) if k["url"] else ceidg("/firmy", {"pkd": kod, "wojewodztwo": woj, "status": "AKTYWNY",
+                                                                  "limit": NA_STRONE, "page": k["strona"]})
             if d is None:
                 continue                              # CEIDG nie odpowiedział, spróbujemy w następnym okrążeniu
             firmy = lista(d)
@@ -456,11 +467,11 @@ def dzien():
             k["url"] = nxt
             if not firmy or (nxt is None and len(firmy) < NA_STRONE):
                 k["koniec"] = True
-                if (branza, kod) in aktywne: aktywne.remove((branza, kod))
+                if seg in aktywne: aktywne.remove(seg)
             nowe = [f for f in firmy if str(f.get("id") or "") and str(f.get("id")) not in widziane]
             k["puste"] = 0 if nowe else k.get("puste", 0) + 1
-            if k["puste"] >= 3 and (branza, kod) in aktywne:   # 3 strony bez nowych firm: koniec albo stronicowanie nie działa
-                k["koniec"] = True; aktywne.remove((branza, kod))
+            if k["puste"] >= PUSTE_MAKS and seg in aktywne:   # same znane firmy: koniec albo stronicowanie nie działa
+                k["koniec"] = True; aktywne.remove(seg)
             for f in nowe:
                 fid = str(f.get("id"))
                 if minuty() > MAKS_MINUT: stop = "czas"; break
@@ -485,7 +496,7 @@ def dzien():
                 bufor.append(r)
                 if len(bufor) >= 20:
                     przetworz(bufor); bufor = []
-            print(f"{kod}: wpisów {licz['wpisy']}, z mailem {licz['z_mailem']}, leadów {licz['leady']}, "
+            print(f"{kod} {woj}: wpisów {licz['wpisy']}, z mailem {licz['z_mailem']}, leadów {licz['leady']}, "
                   f"{minuty():.0f} min", flush=True)
             if stop:
                 break
@@ -512,7 +523,10 @@ def dzien():
         w = csv.DictWriter(f, fieldnames=pola, extrasaction="ignore")
         w.writeheader(); w.writerows(sorted(leady, key=lambda x: (x["weryfikacja"] != "ok", x["klasa"])))
     c = koszt()
-    s = dict(licz, partia=p_id, w_partii_razem=partie[p_id], data=DATA, powod_konca=stop or "przejrzane wszystkie PKD", minut=round(minuty()),
+    wg_branzy = {}
+    for r in leady:
+        wg_branzy[r["branza"]] = wg_branzy.get(r["branza"], 0) + 1
+    s = dict(licz, wg_branzy=wg_branzy, segmenty_aktywne=f"{len(aktywne)}/{len(SEGMENTY)}", partia=p_id, w_partii_razem=partie[p_id], data=DATA, powod_konca=stop or "przejrzane wszystkie PKD", minut=round(minuty()),
              zapytania_ceidg=st["ceidg"], bledy_ceidg=st["bledy_ceidg"], zapytania_claude=st["claude"],
              koszt_claude_usd=round(c, 5), usd_na_lead=round(c / max(1, licz["leady"]), 6),
              klasa_A=sum(1 for r in leady if r["klasa"] == "A"), widziane_razem=len(widziane), plik=os.path.basename(plik),

@@ -51,6 +51,7 @@ BRANZA_SEKWENCJA = {
     "sale weselne": "sale-weselne", "salony meblowe": "salony-meblowe", "medycyna estetyczna": "medycyna-estetyczna",
     "kliniki stomatologiczne": "kliniki-implantologia-ortodoncja", "schody": "schody", "suknie ślubne": "suknie-slubne",
     "deweloperzy": "deweloperzy", "fotowoltaika": "fotowoltaika", "oklejanie / ppf": "oklejanie-ppf", "przedszkola": "przedszkola",
+    "fizjoterapia": "fizjoterapia",
 }
 WYPIS_RE = re.compile(r"(\bnie\s+jeste\w*\s+zainteres|\bnie\s+interesuje|\bniezainteres|\bwypisa|\bwypisz|\busun|\busuń|\busunię|"
                       r"\bnie\s+pisa|\bnie\s+wysy|\bnie\s+kontakt|\brezygn|\bstop\b|\brodo\b|\bspam\b|\bnie\s+potrzeb|\bnie,\s*dzi|^\s*nie\b)", re.I)
