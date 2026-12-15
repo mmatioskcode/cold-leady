@@ -420,3 +420,16 @@ def test_brak_serwera_poczty_zatrzymuje_start(o, monkeypatch):
     with pytest.raises(ValueError):
         o.sprawdz_ustawienia(u, [{"login": "a@b.pl"}])
     o.sprawdz_ustawienia(u, [{"login": "a@b.pl", "imap_host": "x", "smtp_host": "y"}])   # host na poziomie konta wystarcza
+
+
+def test_kopia_przekazana_odpowiada_z_oryginalnego_adresu():
+    import email
+    import obsluga as o
+    raw = (b"From: Jan <jan@firma.pl>\r\nTo: kontakt@joinstykcompany.pl\r\nDelivered-To: kontakt@getstykcompany.pl\r\n"
+           b"Message-ID: <x1@firma.pl>\r\nSubject: Re: strona\r\n\r\ntak\r\n")
+    msg = email.message_from_bytes(raw, policy=email.policy.default)
+    zb = {"login": "kontakt@getstykcompany.pl", "nadawcy": ["kontakt@getstykcompany.pl"]}
+    wsz = {"kontakt@getstykcompany.pl", "kontakt@joinstykcompany.pl"}
+    assert o.nasz_adres(msg, zb, wsz) == "kontakt@joinstykcompany.pl"
+    raw2 = raw.replace(b"To: kontakt@joinstykcompany.pl", b"To: kontakt@getstykcompany.pl")
+    assert o.nasz_adres(email.message_from_bytes(raw2, policy=email.policy.default), zb, wsz) == "kontakt@getstykcompany.pl"

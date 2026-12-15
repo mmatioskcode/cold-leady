@@ -255,15 +255,14 @@ def q(folder):
 
 def nasz_adres(msg, k, wszystkie):
     """Adres, na który przyszła wiadomość (alias tego konta)."""
+    # Najpierw To/Cc: kopia przekazana z innej skrzynki (np. wszystko → kontakt@getstykcompany.pl) ma w Delivered-To
+    # skrzynkę zbiorczą, a w To nadal adres, na który klient odpisał – odpowiadamy z niego.
     kandydaci = []
-    for h in ("Delivered-To", "X-Original-To", "To", "Cc"):
+    for h in ("To", "Cc", "Delivered-To", "X-Original-To"):
         for v in msg.get_all(h, []) or []:
             kandydaci += [a.lower() for _, a in email.utils.getaddresses([str(v)])]
     for a in kandydaci:
-        if a in k["nadawcy"]:
-            return a
-    for a in kandydaci:
-        if a in wszystkie:            # alias innego konta (np. przekierowanie) – i tak odpowiadamy z niego, przez jego konto
+        if a in k["nadawcy"] or a in wszystkie:            # alias innego konta (np. przekierowanie) – i tak odpowiadamy z niego, przez jego konto
             return a
     return k["login"]
 
