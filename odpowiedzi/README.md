@@ -1,4 +1,4 @@
-# Obsługa klientów (GitHub Actions, od 16.12.2026)
+# (Archiwum) Obsługa klientów w GitHub Actions – wyłączona 15.12.2026
 
 Działa w chmurze GitHuba: workflow `.github/workflows/obsluga.yml`, bez komputera Mateusza i bez wpisywania haseł
 (skrzynki: sekrety KONTA_JSON + KONTA_HASLO jak wysyłka; Claude: sekret ANTHROPIC_API_KEY; DKIM: DKIM_KLUCZ). Jeden job pracuje ~50 min
@@ -16,7 +16,25 @@ Rozmowy telefoniczne: Claude umawia termin, Mateusz dostaje zaproszenie .ics. Sk
 Ochrona: nic dwa razy (sprawdzenie „Wysłanych”), nic do wypisanych/odmawiających, stykcompany.pl nigdy nie wysyła,
 publiczny log bez adresów i treści.
 
-Poniżej opis wersji windowsowej (wyłączona: lokalny przebieg działa tylko z STYK_LOKALNIE=1, żeby nie dublować odpowiedzi).
+# Obsługa klientów – Windows Mateusza, subskrypcja Claude (od 15.12.2026 wieczorem)
+
+Decyzja Mateusza 15.12: wszystko przez jego subskrypcję Claude (Claude Code na Windowsie), API tylko awaryjnie (STYK_API=1, limit 100 USD/mies.).
+Wersja w GitHub Actions (PR 19) jest usunięta. Instalacja: jedna linijka w PowerShell (niżej), hasło do skrzynek wkleja się raz.
+
+    irm https://raw.githubusercontent.com/mmatioskcode/cold-leady/main/odpowiedzi/instaluj.ps1 | iex
+
+Harmonogram zadań: co 15 min, 7:00–22:00. Każdy przebieg:
+1. Czyta 42 skrzynki (tylko odczyt), `claude -p` bez narzędzi decyduje o każdej nowej wiadomości (prompt.md + szablony.md + oferta.md).
+2. Pytania i ceny z oferty – odpowiedź od razu. „Tak, poproszę” → demo do kolejki.
+3. Dema (strony.py): `claude -p` z narzędziami do plików i wyszukiwania (bez Basha), Twój prompt `StykPoczta\demo\prompt.md`,
+   wzory `StykPoczta\demo\wzory\<wzór>\`, skill frontend-design → brief.md → strona/index.html → szybkie sprawdzenie →
+   Cloudflare Pages (https://styk-demo.pages.dev/<firma>/, darmowe, także komercyjnie; Vercel Hobby jest tylko niekomercyjny) →
+   klient dostaje link. Uwagi/odrzucenie → nowa wersja (inny wzór), do 3 wersji; potem do Mateusza.
+4. „Podoba się / bierzemy” → wycena z oferty + powiadomienie „[Styk Z#n]” do Mateusza; od tej chwili klienta prowadzi Mateusz
+   (każda jego wiadomość idzie do Mateusza).
+Powiadomienia: na kontakt@getstykcompany.pl (webmail dpoczta.pl); odpowiedź OK/NIE/uwaga na szkic działa też z webmaila.
+Odpowiedzi z Windowsa idą bez własnego podpisu DKIM (DMARC przechodzi przez SPF dhostingu).
+
 
 # Obsługa odpowiedzi (Windows Mateusza + Claude Code z subskrypcji)
 

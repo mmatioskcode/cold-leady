@@ -1,15 +1,21 @@
 {
-  "powiadom_email": "WPISZ_SWOJ_ADRES@gmail.com",
-  "imap_host": "WPISZ_SERWER_POCZTY",
+  "powiadom_email": "kontakt@getstykcompany.pl",
+  "imap_host": "imap.dpoczta.pl",
   "imap_port": 993,
-  "smtp_host": "WPISZ_SERWER_POCZTY",
-  "smtp_port": 465,
+  "smtp_host": "smtp.dpoczta.pl",
+  "smtp_port": 587,
   "podpis": "Pozdrawiam\nMateusz Lech\nStykCompany",
   "nadawca_nazwa": "Mateusz Lech",
   "model": "",
   "dozwolone_linki": [],
   "rozmowy": {
-    "dni_tygodnia": [1, 2, 3, 4, 5],
+    "dni_tygodnia": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
     "od": "09:00",
     "do": "17:00",
     "minuty": 20,
