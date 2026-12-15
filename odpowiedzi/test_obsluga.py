@@ -187,9 +187,10 @@ def test_cena_link_i_demo_ida_do_szkicu_i_zatwierdzenie_ok(o):
                   "link": {"kategoria": "pytanie", "akcja": "odpowiedz", "tresc": "Zobacz https://zla-strona.pl/x", "notatka": ""},
                   "demo": {"kategoria": "chce_demo", "akcja": "odpowiedz", "tresc": "Przygotuję demo.", "notatka": ""}})
     o.przebieg(sk.smtp, sk.imap, r)
-    assert not do_klienta(sk, "a@a.pl") and not do_klienta(sk, "b@b.pl") and not do_klienta(sk, "c@c.pl")
+    # kwota spoza oferty (1500 zł) i obcy link -> szkic; zwykła odpowiedź na „chcę demo” wychodzi sama
+    assert not do_klienta(sk, "a@a.pl") and not do_klienta(sk, "b@b.pl") and len(do_klienta(sk, "c@c.pl")) == 1
     pow_ = do_mateusza(sk)
-    assert len(pow_) == 3 and all("[Styk #" in p["Subject"] for p in pow_)
+    assert len(pow_) == 2 and all("[Styk #" in p["Subject"] for p in pow_)
     # Mateusz odpisuje OK na szkic nr 1 (cena)
     p1 = next(p for p in pow_ if "#1]" in p["Subject"])
     sk.dodaj(L, mail(MATEUSZ, L, "Re: " + str(p1["Subject"]), "OK\n\nW dniu pon., 15 gru 2026 o 10:00 Styk – poczta <kontakt@getstykcompany.pl>\nnapisał(a):\n> szkic", refs=p1["Message-ID"]))
@@ -433,3 +434,117 @@ def test_kopia_przekazana_odpowiada_z_oryginalnego_adresu():
     assert o.nasz_adres(msg, zb, wsz) == "kontakt@joinstykcompany.pl"
     raw2 = raw.replace(b"To: kontakt@joinstykcompany.pl", b"To: kontakt@getstykcompany.pl")
     assert o.nasz_adres(email.message_from_bytes(raw2, policy=email.policy.default), zb, wsz) == "kontakt@getstykcompany.pl"
+
+
+# ---------------- etapy klienta: ceny z oferty, demo, zamówienie, płatności ----------------
+HTML = "<!doctype html><html><head><title>x</title></head><body>" + "<p>Usługi</p>" * 300 + "</body></html>"
+
+
+@pytest.fixture
+def strona(o, monkeypatch):
+    import strony
+    wyw = []
+
+    def api(system, tekst, schemat, **kw):
+        wyw.append(tekst)
+        return {"html": HTML.replace("<title>x", "<title>v%d" % len(wyw)) + '<img src="https://zly.pl/a.png">', "podsumowanie": "strona"}
+    monkeypatch.setattr(o, "zapytaj_api", api)
+    monkeypatch.setattr(strony, "zrzuty", lambda html, pliki=(), renderer=None: [("komputer.jpg", b"\xff\xd8k"), ("telefon.jpg", b"\xff\xd8t")])
+    return wyw
+
+
+def zalaczniki_jpg(m):
+    return [c.get_filename() for c in m.iter_attachments()]
+
+
+def test_cena_z_oferty_wychodzi_sama(o):
+    sk = Skrzynki()
+    L = "kontakt@getstykcompany.pl"
+    sk.dodaj(L, odp(sk, L, "a@a.pl", L, "Re: x", "ile kosztuje?"))
+    r = runner_z({"kosztuje": {"kategoria": "pytanie", "akcja": "odpowiedz",
+                               "tresc": "Dzień dobry,\n\nstrona kosztuje od 1 900 zł, opieka od 100 zł miesięcznie. Zobacz https://stykcompany.pl/pakiet",
+                               "notatka": ""}})
+    o.przebieg(sk.smtp, sk.imap, r)
+    assert len(do_klienta(sk, "a@a.pl")) == 1 and not do_mateusza(sk)
+
+
+def test_demo_zrzuty_wersje_i_limit(o, strona):
+    sk = Skrzynki()
+    L = "kontakt@getstykcompany.pl"
+    sk.dodaj(L, odp(sk, L, "kl@firma.pl", L, "Re: strona", "Tak, poproszę demo, robimy dachy w Radomiu"))
+    r = runner_z({"demo": {"kategoria": "chce_demo", "akcja": "demo", "tresc": "Dzień dobry,\n\nw załączniku demo.", "notatka": "",
+                           "firma": "Dachy Kowalski", "uslugi": "dachy"},
+                  "zmień": {"kategoria": "uwagi_do_strony", "akcja": "demo", "tresc": "Dzień dobry,\n\nnowa wersja.", "notatka": "",
+                            "uwagi_do_strony": "kolor zielony"}})
+    o.przebieg(sk.smtp, sk.imap, r)
+    m = do_klienta(sk, "kl@firma.pl")
+    assert len(m) == 1 and zalaczniki_jpg(m[0]) == ["komputer.jpg", "telefon.jpg"] and not do_mateusza(sk)
+    db = o.baza()
+    st = db.execute("SELECT * FROM strony").fetchall()
+    assert len(st) == 1 and st[0]["rodzaj"] == "demo" and "zly.pl" not in st[0]["html"]
+    assert o.etap_klienta(db, "kl@firma.pl") == "demo"
+    assert "Dachy Kowalski" in strona[0]
+    # poprawki: kolejna wersja dostaje poprzedni HTML i uwagi
+    for i in range(3):
+        sk.dodaj(L, mail("kl@firma.pl", L, "Re: strona", f"zmień kolor {i}", refs=m[0]["Message-ID"]))
+        o.przebieg(sk.smtp, sk.imap, r)
+    assert "poprzednia_wersja" in strona[1] and "kolor zielony" in strona[1]
+    assert len(do_klienta(sk, "kl@firma.pl")) == 3                     # v1 + v2 + v3, czwarta wersja -> do Mateusza
+    assert len(do_mateusza(sk)) == 1 and "limit wersji" in do_mateusza(sk)[0].get_content()
+
+
+def test_zamowienie_zaplacone_projekt_akceptacja_publikacja(o, strona, monkeypatch):
+    sk = Skrzynki()
+    L = "kontakt@getstykcompany.pl"
+    sk.dodaj(L, odp(sk, L, "kl@firma.pl", L, "Re: strona", "Bierzemy, prosimy o fakturę: Firma X, NIP 123"))
+    r = runner_z({"Bierzemy": {"kategoria": "chce_zamowic", "akcja": "zamowienie", "notatka": "zamawia", "firma": "Firma X",
+                               "dane_do_faktury": "Firma X, NIP 123",
+                               "tresc": "Dzień dobry,\n\ndziękuję. Zaliczka to 950 zł (50%), fakturę wyślę dziś."},
+                  "Akceptujemy": {"kategoria": "akceptuje_strone", "akcja": "akceptacja", "notatka": "ok",
+                                  "tresc": "Dzień dobry,\n\ndziękuję za akceptację. Druga rata to 950 zł."}})
+    o.przebieg(sk.smtp, sk.imap, r)
+    assert len(do_klienta(sk, "kl@firma.pl")) == 1
+    p = do_mateusza(sk)
+    assert len(p) == 1 and "[Styk Z#1]" in p[0]["Subject"] and "NIP 123" in p[0].get_content()
+    db = o.baza()
+    assert o.etap_klienta(db, "kl@firma.pl") == "zamowienie"
+    # Mateusz: zapłacone (z webmaila naszej skrzynki)
+    sk.dodaj(L, mail(L, L, "Re: " + str(p[0]["Subject"]), "Zapłacone\n\n> cytat", refs=p[0]["Message-ID"]))
+    o.przebieg(sk.smtp, sk.imap, r)
+    m = do_klienta(sk, "kl@firma.pl")
+    assert len(m) == 2 and "zaliczka dotarła" in m[1].get_content()
+    assert o.etap_klienta(o.baza(), "kl@firma.pl") == "zaliczka"
+    # dzień później sam wysyła projekt
+    db = o.baza()
+    db.execute("UPDATE klienci SET zmiana='2000-01-01'")
+    db.commit()
+    o.przebieg(sk.smtp, sk.imap, r)
+    m = do_klienta(sk, "kl@firma.pl")
+    assert len(m) == 3 and zalaczniki_jpg(m[2]) == ["komputer.jpg", "telefon.jpg"]
+    assert o.etap_klienta(o.baza(), "kl@firma.pl") == "projekt"
+    # klient akceptuje -> druga rata
+    sk.dodaj(L, mail("kl@firma.pl", L, "Re: strona", "Akceptujemy projekt", refs=m[2]["Message-ID"]))
+    o.przebieg(sk.smtp, sk.imap, r)
+    p = do_mateusza(sk)
+    assert "[Styk Z#2]" in p[-1]["Subject"] and "DRUGA RATA" in p[-1].get_content()
+    sk.dodaj(L, mail(MATEUSZ, L, "Re: " + str(p[-1]["Subject"]), "zaplacone", refs=p[-1]["Message-ID"]))
+    o.przebieg(sk.smtp, sk.imap, r)
+    assert o.etap_klienta(o.baza(), "kl@firma.pl") == "oplacone"
+    assert "strona.zip" in zalaczniki_jpg(do_mateusza(sk)[-1])
+    assert "płatność dotarła" in do_klienta(sk, "kl@firma.pl")[-1].get_content()
+
+
+def test_obcy_zaplacone_nie_dziala_i_stykcompany_pomijane(o):
+    sk = Skrzynki()
+    L = "kontakt@getstykcompany.pl"
+    sk.dodaj(L, odp(sk, L, "kontakt@stykcompany.pl", L, "Re: strona", "Dobra, biorę"))
+    sk.dodaj(L, mail("obcy@x.pl", L, "Re: [Styk Z#1] Płatność", "zapłacone", refs="<cos@x>"))
+    r = runner_z({"biorę": {"kategoria": "chce_zamowic", "akcja": "zamowienie", "tresc": "x", "notatka": ""}})
+    o.przebieg(sk.smtp, sk.imap, r)
+    assert not sk.wyslane
+
+
+def test_kwoty_z_oferty(o):
+    u = o.ustawienia()
+    assert o.kwoty_z_oferty("od 1 900 zł, zaliczka 950 zł, opieka od 100 zł", u)
+    assert not o.kwoty_z_oferty("2 500 zł", u) and not o.kwoty_z_oferty("1,5 tys. zł", u) and not o.kwoty_z_oferty("100 EUR", u)

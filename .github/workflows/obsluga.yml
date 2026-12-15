@@ -1,0 +1,139 @@
+name: Obsługa klientów
+
+# Odpowiedzi na cold maile, darmowe dema stron, zamówienia i płatności – w chmurze GitHuba, bez komputera Mateusza.
+# Program: odpowiedzi/obsluga.py (Claude przez API, sekret ANTHROPIC_API_KEY). Skrzynki: te same sekrety co wysyłka
+# (KONTA_JSON + KONTA_HASLO, SMTP_HOST/IMAP_HOST, DKIM_KLUCZ). Powiadomienia do Mateusza: sekret POWIADOM_EMAIL, a bez niego TEST_ODBIORCA.
+# Repo jest PUBLICZNE: log ma tylko liczby i typy błędów (adresy zamazane), stan (rozmowy, dema) szyfrowany hasłem LEADY_HASLO.
+# Jeden job pracuje ok. 50 min (przebieg co 5 min), potem zapisuje stan i sam uruchamia następny job (cron GitHuba gubi starty).
+on:
+  schedule:
+    - cron: '3,23,43 5-20 * * *'     # zapas, gdyby łańcuch się urwał; ok. 6–21 czasu PL (zimą)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: obsluga
+  cancel-in-progress: false
+
+jobs:
+  obsluga:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Tylko gałąź domyślna
+        run: |
+          [ "${{ github.ref }}" = "refs/heads/${{ github.event.repository.default_branch }}" ] || { echo "Obsługa tylko z gałęzi domyślnej"; exit 1; }
+      - name: Sprawdź sekrety
+        env:
+          A: ${{ secrets.LEADY_HASLO }}
+          K: ${{ secrets.KONTA_JSON }}
+          C: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          [ -n "$A" ] || { echo "Brak sekretu LEADY_HASLO"; exit 1; }
+          [ -n "$K" ] || { echo "Brak sekretu KONTA_JSON"; exit 1; }
+          [ -n "$C" ] || { echo "Brak sekretu ANTHROPIC_API_KEY"; exit 1; }
+      - name: Wczytaj stan z cache
+        uses: actions/cache/restore@v4
+        with:
+          path: stan-cache
+          key: obsluga-stan-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: obsluga-stan-
+      - name: Wczytaj kopię stanu, wybierz nowszą; kopia bazy wysyłki (dane firm)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LEADY_HASLO: ${{ secrets.LEADY_HASLO }}
+          REPO: ${{ github.repository }}
+          REPO_ID: ${{ github.repository_id }}
+          GALAZ: ${{ github.event.repository.default_branch }}
+        run: |
+          mkdir -p stan stan-cache stan-art wys
+          pobierz() {   # najnowszy nieprzeterminowany artefakt o nazwie $1 z tego repo i gałęzi domyślnej -> katalog $2
+            id=$(gh api "repos/$REPO/actions/artifacts?name=$1&per_page=20" \
+              --jq "[.artifacts[] | select(.expired==false) | select(.workflow_run.head_repository_id==$REPO_ID)
+                    | select(.workflow_run.head_branch==\"$GALAZ\")][0].id // empty" || true)
+            if [ -n "$id" ]; then gh api "repos/$REPO/actions/artifacts/$id/zip" > a.zip && unzip -o -q a.zip -d "$2" && rm a.zip; fi
+          }
+          pobierz obsluga-stan stan-art
+          sc=$(cat stan-cache/seq.txt 2>/dev/null || echo 0); sa=$(cat stan-art/seq.txt 2>/dev/null || echo 0)
+          src=stan-cache; [ "$sa" -gt "$sc" ] && src=stan-art
+          echo "Stan: cache seq=$sc, kopia seq=$sa -> używam $src"
+          if [ -f "$src/obsluga.db.enc" ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$src/obsluga.db.enc" -out stan/stan.sqlite -pass env:LEADY_HASLO \
+              || { rm -f stan/stan.sqlite; echo "Nie da się odszyfrować stanu"; exit 1; }
+          fi
+          echo $(( (sa > sc ? sa : sc) + 1 )) > stan/seq.txt
+          pobierz wysylka-stan wys
+          if [ -f wys/wysylka.db.enc ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in wys/wysylka.db.enc -out wys/wysylka.db -pass env:LEADY_HASLO \
+              || rm -f wys/wysylka.db
+          fi
+          rm -f wys/*.enc wys/seq.txt
+          echo "Baza wysyłki: $([ -f wys/wysylka.db ] && echo jest || echo brak)"
+      - name: Zainstaluj biblioteki
+        run: pip install --quiet anthropic dkimpy==1.1.8 playwright
+      - name: Obsługa (ok. 50 min)
+        env:
+          STYK_DOM: ${{ github.workspace }}/stan
+          WYSYLKA_DB: ${{ github.workspace }}/wys/wysylka.db
+          TZ: Europe/Warsaw
+          KONTA_JSON: ${{ secrets.KONTA_JSON }}
+          KONTA_HASLO: ${{ secrets.KONTA_HASLO }}
+          SMTP_HOST: ${{ vars.SMTP_HOST }}
+          IMAP_HOST: ${{ vars.IMAP_HOST }}
+          DKIM_KLUCZ: ${{ secrets.DKIM_KLUCZ }}
+          DKIM_SELEKTOR: ${{ vars.DKIM_SELEKTOR || 'styk' }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          POWIADOM_EMAIL: ${{ secrets.POWIADOM_EMAIL || secrets.TEST_ODBIORCA }}
+          CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
+          OBSLUGA_MINUT: ${{ vars.OBSLUGA_MINUT || '50' }}
+        run: |
+          rm -f stan/przebieg.lock stan/ZAPISZ
+          python odpowiedzi/obsluga.py petla
+      - name: Zaszyfruj stan
+        id: zapis
+        if: always()
+        env:
+          LEADY_HASLO: ${{ secrets.LEADY_HASLO }}
+        run: |
+          rm -rf wys
+          if [ -f stan/ZAPISZ ] && [ -f stan/stan.sqlite ] && python3 -c 'import sqlite3,sys;sys.exit(sqlite3.connect("stan/stan.sqlite").execute("PRAGMA integrity_check").fetchone()[0]!="ok")' ; then
+            mkdir -p stan-nowy
+            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in stan/stan.sqlite -out stan-nowy/obsluga.db.enc -pass env:LEADY_HASLO
+            cp stan/seq.txt stan-nowy/
+            rm -rf stan-cache && mv stan-nowy stan-cache
+            echo "zapisz=tak" >> "$GITHUB_OUTPUT"
+          else
+            echo "Stan bez zmian (przebieg nie doszedł do końca)"
+          fi
+          rm -rf stan
+      - name: Zapisz stan w cache
+        if: always() && steps.zapis.outputs.zapisz == 'tak'
+        uses: actions/cache/save@v4
+        with:
+          path: stan-cache
+          key: obsluga-stan-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Zapisz kopię stanu
+        if: always() && steps.zapis.outputs.zapisz == 'tak'
+        uses: actions/upload-artifact@v4
+        with:
+          name: obsluga-stan
+          path: stan-cache/
+          retention-days: 30
+      - name: Uruchom następny job
+        if: always() && steps.zapis.outputs.zapisz == 'tak'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          hm=$(TZ=Europe/Warsaw date +%H%M)
+          if [ "$hm" -ge 0545 ] && [ "$hm" -lt 2130 ]; then
+            gh api -X POST "repos/${{ github.repository }}/actions/workflows/obsluga.yml/dispatches" -f ref="${{ github.event.repository.default_branch }}"
+          else
+            echo "Noc ($hm) – następny start rano z crona"
+          fi
