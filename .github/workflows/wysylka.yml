@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       tryb:
-        description: 'sucho = nic nie wysyła; test = 3 maile z każdego aliasu na TEST_ODBIORCA; produkcja = prawdziwa wysyłka'
+        description: 'sucho = nic nie wysyła; test = maile z aliasów na TEST_ODBIORCA (opcje test_* niżej); produkcja = prawdziwa wysyłka'
         required: true
         type: choice
         options: [sucho, test, produkcja]
@@ -28,6 +28,19 @@ on:
         required: false
         type: choice
         options: [nie, tak]
+      test_odbiorca:
+        description: 'tylko test: adres zamiast sekretu TEST_ODBIORCA (np. z mail-tester.com)'
+        required: false
+        type: string
+      test_domeny:
+        description: 'tylko test: domeny po przecinku (puste = wszystkie 42)'
+        required: false
+        type: string
+      test_kroki:
+        description: 'tylko test: 1 = sam mail 1, 3 = mail 1 + FU1 + FU2'
+        required: false
+        type: choice
+        options: ['3', '1']
 
 permissions:
   contents: read
@@ -127,7 +140,9 @@ jobs:
           TRYB: ${{ steps.t.outputs.tryb }}
           KONTA_JSON: ${{ secrets.KONTA_JSON }}
           KONTA_HASLO: ${{ secrets.KONTA_HASLO }}
-          TEST_ODBIORCA: ${{ secrets.TEST_ODBIORCA }}
+          TEST_ODBIORCA: ${{ inputs.test_odbiorca || secrets.TEST_ODBIORCA }}
+          TEST_DOMENY: ${{ inputs.test_domeny }}
+          TEST_KROKI: ${{ inputs.test_kroki }}
           STOPKA: ${{ vars.STOPKA }}
           WYSYLKA_WLACZONA: ${{ vars.WYSYLKA_WLACZONA }}
           PIERWSZY_START: ${{ inputs.pierwszy_start }}

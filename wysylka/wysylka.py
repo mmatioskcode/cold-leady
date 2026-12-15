@@ -759,12 +759,16 @@ def wysylaj(db, konta, sekw, kk, dzis, zle, tryb, sleep=time.sleep):
 def tryb_test(konta, sekw, kk):
     """Po 3 maile (mail 1, FU1, FU2 w jednym wątku) z każdego aliasu na TEST_ODBIORCA."""
     bledy = []
+    domeny = {d.strip().lower() for d in os.environ.get("TEST_DOMENY", "").split(",") if d.strip()}
+    kroki = (1,) if os.environ.get("TEST_KROKI") == "1" else (1, 2, 3)
     for k in konta:
         for n in k["nadawcy"]:
+            if domeny and domena(n) not in domeny:
+                continue
             lead = {"email": os.environ["TEST_ODBIORCA"], "firma": "Test Detailing", "miasto": "Olsztyn", "sekwencja": "detailing",
                     "temat": None, "msgid1": None, "msgid_ost": None}
             try:
-                for krok in (1, 2, 3):
+                for krok in kroki:
                     msg, temat, mid = zbuduj(lead, krok, n, sekw)
                     kk.wyslij(k["login"], msg)
                     lead.update(temat=lead["temat"] or temat, msgid1=lead["msgid1"] or mid, msgid_ost=mid)
