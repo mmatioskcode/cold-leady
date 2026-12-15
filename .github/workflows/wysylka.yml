@@ -148,7 +148,7 @@ jobs:
           PIERWSZY_START: ${{ inputs.pierwszy_start }}
           WZNOW: ${{ inputs.wznow }}
           CEL_NOWYCH: ${{ vars.CEL_NOWYCH || '500' }}
-          LIMIT_DOMENA: ${{ vars.LIMIT_DOMENA || '35' }}
+          LIMIT_DOMENA: ${{ vars.LIMIT_DOMENA || '36' }}
           SMTP_HOST: ${{ vars.SMTP_HOST }}
           IMAP_HOST: ${{ vars.IMAP_HOST }}
           NADAWCA_NAZWA: ${{ vars.NADAWCA_NAZWA || 'Mateusz Lech' }}

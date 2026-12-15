@@ -32,7 +32,7 @@ IMAP_HOST = os.environ.get("IMAP_HOST", "")
 IMAP_PORT = int(os.environ.get("IMAP_PORT", "993"))
 NADAWCA_NAZWA = os.environ.get("NADAWCA_NAZWA", "Mateusz Lech")
 CEL_NOWYCH = int(os.environ.get("CEL_NOWYCH", "500"))
-LIMIT_DOMENA = int(os.environ.get("LIMIT_DOMENA", "35"))
+LIMIT_DOMENA = int(os.environ.get("LIMIT_DOMENA", "36"))   # 42×36 = 1512 ≥ 500+500+500
 LIMIT_KONTO_H = int(os.environ.get("LIMIT_KONTO_H", "150"))
 OKNO = (int(os.environ.get("OKNO_OD", "8")), int(os.environ.get("OKNO_DO", "16")))
 PRZEBIEG_MIN = float(os.environ.get("PRZEBIEG_MIN", "27"))
@@ -92,7 +92,8 @@ def swieta(r):
 
 
 def roboczy(d):
-    return d.weekday() < 5 and d not in swieta(d.year)
+    # dzień wysyłki po rozgrzewce: pon–sob bez świąt (odstępy FU liczone tak samo)
+    return d.weekday() < 6 and d not in swieta(d.year)
 
 
 def plus_robocze(d, n):
@@ -558,7 +559,7 @@ def dzien_wysylki(db, konta, dzis):
     domeny = {domena(n) for k in konta for n in k["nadawcy"] if not zakazana(n)}
     if any(not rozgrzana(wiek_domeny(db, d, dzis)) for d in domeny):
         return True
-    return dzis.weekday() < 6 and dzis not in swieta(dzis.year)
+    return roboczy(dzis)
 
 
 def limit_domeny(db, d, dzis):
