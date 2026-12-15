@@ -1,3 +1,5 @@
+> **NIEAKTUALNE od 16.12.2026:** obsługa działa w GitHub Actions (README.md). Nic nie instaluj na Windowsie.
+
 # Obsługa odpowiedzi na Windowsie – instrukcja krok po kroku
 
 Co to robi: komputer z Windowsem w domu 5 razy dziennie (8:00, 11:00, 14:00, 17:00, 20:00) czyta skrzynki pocztowe wszystkich domen wysyłkowych,

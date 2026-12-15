@@ -17,7 +17,7 @@ SCHEMAT_STRONY = {
 PROMPT_STRONY = """Jesteś projektantem stron StykCompany. Robisz stronę dla małej lokalnej firmy z Polski na podstawie danych w JSON.
 
 Wymagania:
-- Jeden kompletny dokument HTML5 po polsku, CSS w jednym <style>, bez JavaScriptu (poza nieobowiązkowym menu), bez zewnętrznych
+- Jeden kompletny dokument HTML5 po polsku, CSS w jednym <style>, BEZ JavaScriptu (menu na telefonie w czystym CSS), bez zewnętrznych
   plików poza Google Fonts (link do fonts.googleapis.com jest dozwolony). Nie używaj zdjęć z internetu: zamiast nich gradienty,
   kształty, ikony w inline SVG. Jeśli w danych są pliki klienta (pole "pliki"), użyj ich przez względną ścieżkę (np. img/1.jpg) –
   logo w nagłówku, zdjęcia w galerii albo sekcji realizacji.
@@ -52,7 +52,11 @@ def zrob_strone(zapytaj_api, dane, pliki=(), poprzednia=None, model=None):
     if not re.match(r"(?is)\s*<!doctype html|\s*<html", h) or "</html>" not in h.lower() or len(h) < 2000:
         return None, "niekompletny HTML"
     # bezpiecznik: żadnych zewnętrznych skryptów, ramek ani zasobów spoza Google Fonts
-    h = re.sub(r"(?is)<script[^>]*\bsrc=[^>]*>.*?</script>", "", h)
+    h = re.sub(r"(?is)<script\b.*?(</script>|$)", "", h)
+    h = re.sub(r"(?is)\son\w+\s*=\s*(\"[^\"]*\"|'[^']*')", "", h)          # bez atrybutów onclick= itp.
+    h = re.sub(r"(?is)\ssrcset\s*=\s*(\"[^\"]*\"|'[^']*')", "", h)
+    h = re.sub(r"(?i)url\(\s*['\"]?https?://(?!fonts\.(googleapis|gstatic)\.com)[^)]*\)", "none", h)
+    h = re.sub(r"(?i)@import\s+url\(\s*['\"]?https?://(?!fonts\.googleapis\.com)[^)]*\)\s*;?", "", h)
     h = re.sub(r"(?is)<iframe.*?</iframe>", "", h)
     h = re.sub(r"(?i)(src|href)\s*=\s*([\"'])https?://(?!fonts\.(googleapis|gstatic)\.com)[^\"']*\2", r'\1=\2#\2', h)
     return h, (d.get("podsumowanie") or "").strip()

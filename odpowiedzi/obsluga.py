@@ -79,6 +79,15 @@ def teraz():
 ADRES_W_LOGU = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 
 
+def blad(e):
+    """Opis błędu do logu: w publicznym logu tylko typ (treść wyjątku SMTP/IMAP bywa fragmentem maila)."""
+    return type(e).__name__ if PUBLICZNY_LOG else f"{type(e).__name__} {str(e)[:200]}"
+
+
+def slad():
+    return "" if PUBLICZNY_LOG else traceback.format_exc()[-1500:]
+
+
 def log(*a):
     linia = teraz().strftime("%Y-%m-%d %H:%M:%S") + " " + " ".join(str(x) for x in a)
     if PUBLICZNY_LOG:                # publiczny log GitHub Actions: bez adresów e-mail
@@ -174,6 +183,7 @@ CREATE TABLE IF NOT EXISTS pliki(msgid TEXT, nazwa TEXT, typ TEXT, dane BLOB, PR
 CREATE TABLE IF NOT EXISTS klienci(email TEXT PRIMARY KEY, etap TEXT, firma TEXT, telefon TEXT, faktura TEXT, alias TEXT, zmiana TEXT);
 CREATE TABLE IF NOT EXISTS strony(id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT, rodzaj TEXT, wersja INTEGER, html TEXT,
   podsumowanie TEXT, kiedy TEXT);
+CREATE TABLE IF NOT EXISTS powiad_zam(msgid TEXT PRIMARY KEY, nr INTEGER);
 CREATE TABLE IF NOT EXISTS zamowienia(nr INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT, rata INTEGER, status TEXT, msgid_powiad TEXT,
   kiedy TEXT);
 """
@@ -413,12 +423,12 @@ def zapisz_wiadomosc(db, raw, k, folder, wszystkie, pow_email):
     odpisz = rt if rt and domena(rt) == domena(od) else od
     if msg.get_content_type() == "multipart/report" or re.match(r"(mailer-daemon|postmaster)@", od):
         status = "pominiete_odbicie"
+    elif czy_auto(msg, temat):
+        status = "pominiete_auto"
     elif od in wszystkie and re.search(r"\[Styk (#|Z#)\d+\]", temat):
         status = "od_mateusza"              # Mateusz odpisał na powiadomienie z webmaila naszej skrzynki
     elif od in wszystkie or zakazana(od):
         status = "pominiete_nasze"          # nasze skrzynki i stykcompany.pl (testy Mateusza)
-    elif czy_auto(msg, temat):
-        status = "pominiete_auto"
     elif pow_email and od == pow_email:
         status = "od_mateusza"
     elif re.fullmatch(r"\s*(?:re:\s*)?wypisz\s*", temat, re.I):
@@ -774,6 +784,10 @@ class NieWysylam(RuntimeError):
     pass
 
 
+class JuzWyslane(RuntimeError):
+    """W „Wysłanych” jest już odpowiedź na tę wiadomość – nie wysyłamy drugi raz i traktujemy ją jako obsłużoną."""
+
+
 def zbuduj_odpowiedz(w, tresc, u, zal_ics=None, zalaczniki_pl=None):
     # bez cytatu wiadomości klienta: nic, co napisała obca osoba, nie wychodzi z naszej domeny (wątek trzymają nagłówki)
     m = EmailMessage()
@@ -803,11 +817,11 @@ def z_podpisem(tresc, u):
     return t
 
 
-def wyslij_klientowi(db, poczta, w, tresc, u, rodzaj, zal_ics=None, zalaczniki_pl=None):
+def wyslij_klientowi(db, poczta, w, tresc, u, rodzaj, zal_ics=None, zalaczniki_pl=None, sprawdz_wyslane=True):
     msg = zbuduj_odpowiedz(w, tresc, u, zal_ics, zalaczniki_pl)
-    if poczta.juz_odpowiedziano(w["nasz_adres"], w["msgid"]):
+    if sprawdz_wyslane and poczta.juz_odpowiedziano(w["nasz_adres"], w["msgid"]):
         # stan cofnięty albo Mateusz odpisał sam z webmaila: w „Wysłanych” jest już odpowiedź na tę wiadomość – nie dublujemy
-        raise NieWysylam("w Wysłanych jest już odpowiedź na tę wiadomość")
+        raise JuzWyslane()
     poczta.wyslij(w["nasz_adres"], msg)
     db.execute("INSERT OR REPLACE INTO wyslane VALUES(?,?,?,?,?,?,?,?)",
                (msg["Message-ID"], w["odpisz_na"], w["nasz_adres"], msg["Subject"], tresc, teraz().isoformat(), w["msgid"], rodzaj))
@@ -859,9 +873,32 @@ def kwoty_z_oferty(t, u):
     return all(int(re.sub(r"\D", "", m.group(1))) in dozw for m in KWOTA_RE.finditer(t))
 
 
+def zablokowany(db, w):
+    """Powód, dla którego temu klientowi nic nie wysyłamy sami: wypis z listy (wysyłka) albo ostatnia decyzja = odmowa/wypis/skarga."""
+    p = os.environ.get("WYSYLKA_DB", "")
+    if p and os.path.exists(p):
+        try:
+            c = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+            r = c.execute("SELECT powod FROM wypisani WHERE email IN (?,?)", (w["odpisz_na"], w["od"])).fetchone()
+            c.close()
+            if r and r[0] == "list-unsubscribe":
+                return "klient wypisał się z listy"
+        except sqlite3.Error:
+            pass
+    r = db.execute("SELECT kategoria FROM wiadomosci WHERE (odpisz_na=? OR od=?) AND kategoria IS NOT NULL AND msgid!=? "
+                   "ORDER BY kiedy DESC LIMIT 1", (w["odpisz_na"], w["od"], w["msgid"])).fetchone()
+    if r and r["kategoria"] in ("odmowa", "wypisz", "rodo_skarga"):
+        return f"klient wcześniej napisał: {r['kategoria']}"
+    return None
+
+
 def powod_szkicu(d, w, u, db=None):
     """Dlaczego odpowiedź nie może wyjść automatycznie (None = może)."""
     t = d.get("tresc") or ""
+    if db is not None:
+        z = zablokowany(db, w)
+        if z and (z.startswith("klient wypisał") or d.get("kategoria") not in ("zainteresowany", "chce_demo", "pytanie", "rozmowa", "chce_zamowic")):
+            return z
     if d.get("kategoria") not in AUTO_KATEGORIE:
         return "kategoria wymaga Twojej decyzji"
     if WYPIS_RE.search(w["tekst"] or ""):
@@ -920,7 +957,16 @@ def obsluz(db, poczta, w, u, runner, stan):
         "wyslane_strony": [f"{r['rodzaj']} v{r['wersja']} ({r['kiedy'][:10]})" for r in
                            db.execute("SELECT rodzaj, wersja, kiedy FROM strony WHERE email=? ORDER BY id", (w["odpisz_na"],))],
     }
-    d = zapytaj_claude(u, dane, runner)
+    d = None
+    if w.get("decyzja"):                         # decyzja z poprzedniego przebiegu (demo czekało na kolejkę) – bez drugiego pytania
+        try:
+            d = json.loads(w["decyzja"])
+        except ValueError:
+            d = None
+        if not d or d.get("akcja") != "demo":
+            d = None
+    if d is None:
+        d = zapytaj_claude(u, dane, runner)
     if not d or d.get("akcja") not in AKCJE or d.get("kategoria") not in KATEGORIE:
         proby = (w["proby"] or 0) + 1
         db.execute("UPDATE wiadomosci SET proby=? WHERE msgid=?", (proby, w["msgid"]))
@@ -949,6 +995,8 @@ def obsluz(db, poczta, w, u, runner, stan):
             return
         d["notatka"] = (d["notatka"] + f" [Termin {termin or 'brak'}: {powod or 'niedostępny'} – sprawdź.]").strip()
         akcja = "szkic"
+    if akcja == "demo" and not d["tresc"]:
+        d["tresc"] = "Dzień dobry,\n\nw załączniku demo strony – widok na komputerze i na telefonie. Jeśli coś zmienić, wystarczy odpisać."
     if akcja in ("demo", "zamowienie", "akceptacja"):
         powod = powod_szkicu(d, w, u, db)
         if not powod and stan["auto"] >= int(u["maks_auto_odpowiedzi_na_przebieg"]):
@@ -957,8 +1005,8 @@ def obsluz(db, poczta, w, u, runner, stan):
             d["notatka"] = (d["notatka"] + f" [Szkic ({akcja}), bo: {powod}.]").strip()
             akcja = "szkic"
         elif akcja == "demo":
-            if stan.get("strony", 0) >= int(u["maks_stron_na_przebieg"]):
-                return                           # zostaje „nowa” – zrobimy w następnym przebiegu
+            if stan.get("strony", 0) >= int(u["maks_stron_na_przebieg"]) or time.time() > stan.get("koniec", float("inf")):
+                return                           # zostaje „nowa” z zapisaną decyzją – zrobimy w następnym przebiegu
             stan["strony"] = stan.get("strony", 0) + 1
             wyslij_strone(db, poczta, w, u, d, stan)
             return
@@ -984,11 +1032,15 @@ def obsluz(db, poczta, w, u, runner, stan):
         utworz_szkic(db, poczta, w, u, z_podpisem(d["tresc"], u) if d["tresc"] else "", d["notatka"])
 
 
-def wyslij_auto(db, poczta, w, u, d, stan, zal=None, rodzaj="auto"):
+def wyslij_auto(db, poczta, w, u, d, stan, zal=None, rodzaj="auto", sprawdz_wyslane=True):
     db.execute("UPDATE wiadomosci SET status='wysylanie' WHERE msgid=?", (w["msgid"],))
     db.commit()
     try:
-        wyslij_klientowi(db, poczta, w, z_podpisem(d["tresc"], u), u, rodzaj, zalaczniki_pl=zal)
+        wyslij_klientowi(db, poczta, w, z_podpisem(d["tresc"], u), u, rodzaj, zalaczniki_pl=zal, sprawdz_wyslane=sprawdz_wyslane)
+    except JuzWyslane:
+        zakoncz(db, w, "odpowiedziano")
+        log("Pominięto: na tę wiadomość już odpowiedziano (Wysłane)")
+        return False
     except Exception as e:
         if niewyslane(e):
             zakoncz(db, w, "nowa")               # na pewno nie wyszło: następny przebieg spróbuje od nowa
@@ -997,6 +1049,7 @@ def wyslij_auto(db, poczta, w, u, d, stan, zal=None, rodzaj="auto"):
     zakoncz(db, w, "odpowiedziano")
     zapamietaj_klienta(db, w, d)
     licz["odpowiedzi"] += 1
+    return True
 
 
 # ---------------- klienci: etapy od odpowiedzi do opłaconej strony ----------------
@@ -1055,12 +1108,12 @@ def pliki_klienta(db, em):
         "ORDER BY w.kiedy LIMIT 8", (em, em))]
 
 
-def wyslij_strone(db, poczta, w, u, d, stan, renderer=None):
+def wyslij_strone(db, poczta, w, u, d, stan, renderer=None, sprawdz_wyslane=True):
     """Demo (przed zamówieniem) albo projekt (po zaliczce): Claude robi stronę, Chrome zrzuty, klient dostaje mail ze zrzutami."""
     import strony
     em = w["odpisz_na"]
     etap = etap_klienta(db, em)
-    rodzaj = "projekt" if etap in ("zaliczka", "projekt", "akceptacja") else "demo"
+    rodzaj = "projekt" if etap in ("zaliczka", "projekt", "akceptacja", "oplacone", "opublikowane") else "demo"
     ost = db.execute("SELECT * FROM strony WHERE email=? AND rodzaj=? ORDER BY wersja DESC LIMIT 1", (em, rodzaj)).fetchone()
     if not ost and rodzaj == "projekt":          # projekt zaczyna się od ostatniego demo
         ost = db.execute("SELECT * FROM strony WHERE email=? ORDER BY id DESC LIMIT 1", (em,)).fetchone()
@@ -1082,8 +1135,9 @@ def wyslij_strone(db, poczta, w, u, d, stan, renderer=None):
     zrzuty = strony.zrzuty(html, pliki, renderer or stan.get("renderer"))
     tresc = d.get("tresc") or ("Dzień dobry,\n\nw załączniku " + ("demo strony" if rodzaj == "demo" else "projekt strony")
                                + " – widok na komputerze i na telefonie. Jeśli coś zmienić, wystarczy odpisać.")
-    wyslij_auto(db, poczta, w, u, dict(d, tresc=tresc), stan, zal=[(n, "image", "jpeg", b) for n, b in zrzuty],
-                rodzaj=rodzaj)
+    if not wyslij_auto(db, poczta, w, u, dict(d, tresc=tresc), stan, zal=[(n, "image", "jpeg", b) for n, b in zrzuty],
+                       rodzaj=rodzaj, sprawdz_wyslane=sprawdz_wyslane):
+        return
     db.execute("INSERT INTO strony(email, rodzaj, wersja, html, podsumowanie, kiedy) VALUES(?,?,?,?,?,?)",
                (em, rodzaj, wersja, html, opis, teraz().isoformat()))
     zapamietaj_klienta(db, w, d, "demo" if rodzaj == "demo" else "projekt")
@@ -1091,14 +1145,14 @@ def wyslij_strone(db, poczta, w, u, d, stan, renderer=None):
     log(f"Strona: {rodzaj} v{wersja} wysłana")
 
 
-def nowe_zamowienie(db, poczta, w, u, d, rata):
+def nowe_zamowienie(db, poczta, w, u, d, rata, ponow=False):
     """Powiadomienie Mateusza o płatności: rata 1 = zaliczka 50% (klient zamawia), rata 2 = reszta (klient zaakceptował projekt).
     Mateusz odpisuje „zapłacone”, gdy pieniądze wpłyną – wtedy program sam prowadzi klienta dalej."""
     em = w["odpisz_na"]
     zapamietaj_klienta(db, w, d, "zamowienie" if rata == 1 else "akceptacja")
     kl = db.execute("SELECT * FROM klienci WHERE email=?", (em,)).fetchone()
     stare = db.execute("SELECT * FROM zamowienia WHERE email=? AND rata=? AND status='czeka'", (em, rata)).fetchone()
-    if stare and not (d.get("dane_do_faktury") or "").strip():
+    if stare and not ponow and not (d.get("dane_do_faktury") or "").strip():
         return                                   # już czeka na płatność, nic nowego dla Mateusza
     if stare:
         nr = stare["nr"]
@@ -1118,6 +1172,8 @@ def nowe_zamowienie(db, poczta, w, u, d, rata):
              f"Notatka: {d.get('notatka', '')}\n")
     mid = powiadom(db, poczta, u, f"[Styk Z#{nr}] Płatność: {co[:30]} – {kl['firma'] or em}", tekst, w["nasz_adres"])
     db.execute("UPDATE zamowienia SET msgid_powiad=? WHERE nr=?", (mid, nr))
+    if mid:
+        db.execute("INSERT OR IGNORE INTO powiad_zam VALUES(?,?)", (mid, nr))
     db.commit()
     licz["platnosci"] = licz.get("platnosci", 0) + 1
 
@@ -1247,10 +1303,10 @@ def decyzje_mateusza(db, poczta, u, runner):
         except Exception as e:
             db.rollback()
             licz["bledy"] += 1
-            log("Decyzja Mateusza: błąd", type(e).__name__, str(e)[:200])
+            log("Decyzja Mateusza: błąd", blad(e))
 
 
-ZAPLACONE_RE = re.compile(r"(zap[łl]acon\w*|op[łl]acon\w*|wp[łl]yn[ęe][łl]\w*|jest kasa|kasa jest|przysz[łl]\w*|ok|tak)")
+ZAPLACONE_RE = re.compile(r"(zap[łl]acon[eya]?|op[łl]acon[eya]?|wp[łl]yn[ęe][łl][oay]?|kasa jest|jest kasa)")
 
 POTW_ZALICZKI = ("Dzień dobry,\n\ndziękuję, zaliczka dotarła. Zaczynam pracę nad Państwa stroną: najpierw prześlę projekt do akceptacji, "
                  "a całość będzie gotowa w ciągu 7 dni. Jeśli mają Państwo logo, zdjęcia, listę usług albo cennik, które mają się znaleźć "
@@ -1260,25 +1316,29 @@ POTW_RESZTY = ("Dzień dobry,\n\ndziękuję, płatność dotarła. Przygotowuję
 
 
 def ostatnia_od_klienta(db, em):
-    r = db.execute("SELECT * FROM wiadomosci WHERE odpisz_na=? AND status NOT LIKE 'pominiete%' ORDER BY kiedy DESC LIMIT 1",
-                   (em,)).fetchone()
+    r = db.execute("SELECT * FROM wiadomosci WHERE odpisz_na=? AND status NOT LIKE 'pominiete%' AND status NOT IN ('nowa','wysylanie') "
+                   "ORDER BY kiedy DESC LIMIT 1", (em,)).fetchone()
     return dict(r) if r else None
 
 
 def platnosc_mateusza(db, poczta, u, m, z):
     p = pierwsza_linia(m["tekst"])
-    if z["status"] != "czeka" or not ZAPLACONE_RE.match(p):
+    if z["status"] != "czeka" or not ZAPLACONE_RE.fullmatch(p):
         zakoncz(db, m, "mateusz_inne")
         return
     w = ostatnia_od_klienta(db, z["email"])
     if not w:
         zakoncz(db, m, "mateusz_inne")
         return
+    zakaz = zablokowany(db, w)
     db.execute("UPDATE zamowienia SET status='zaplacone' WHERE nr=?", (z["nr"],))
     zapamietaj_klienta(db, w, {}, "zaliczka" if z["rata"] == 1 else "oplacone")
     zakoncz(db, m, "mateusz_obsluzone")
     try:
-        wyslij_klientowi(db, poczta, w, z_podpisem(POTW_ZALICZKI if z["rata"] == 1 else POTW_RESZTY, u), u, "platnosc")
+        if zakaz:
+            raise NieWysylam(zakaz)
+        wyslij_klientowi(db, poczta, w, z_podpisem(POTW_ZALICZKI if z["rata"] == 1 else POTW_RESZTY, u), u, "platnosc",
+                         sprawdz_wyslane=False)
     except Exception as e:
         log("Płatność: potwierdzenie dla klienta nie wyszło", type(e).__name__)
     if z["rata"] == 2:
@@ -1308,13 +1368,15 @@ def projekty_po_zaliczce(db, poczta, u, stan):
         w = ostatnia_od_klienta(db, kl["email"])
         if not w or db.execute("SELECT 1 FROM strony WHERE email=? AND rodzaj='projekt'", (kl["email"],)).fetchone():
             continue
+        if zablokowany(db, w) or time.time() > stan.get("koniec", float("inf")):
+            continue
         stan["strony"] = stan.get("strony", 0) + 1
         d = {"kategoria": "chce_zamowic", "akcja": "demo", "firma": kl["firma"], "telefon": kl["telefon"], "notatka": "",
              "tresc": "Dzień dobry,\n\nw załączniku projekt Państwa strony – widok na komputerze i na telefonie. Proszę o uwagi: "
                       "poprawimy wszystko, co trzeba (w cenie są dwie rundy poprawek). Jeśli wszystko się zgadza, wystarczy odpisać, "
                       "że akceptują Państwo projekt."}
         try:
-            wyslij_strone(db, poczta, w, u, d, stan)
+            wyslij_strone(db, poczta, w, u, d, stan, sprawdz_wyslane=False)
         except Exception as e:
             db.rollback()
             licz["bledy"] += 1
@@ -1323,7 +1385,7 @@ def projekty_po_zaliczce(db, poczta, u, stan):
 
 def decyzja_mateusza(db, poczta, u, runner, m):
     for mid in re.findall(r"<[^<>\s]+>", m["refs"] or ""):
-        z = db.execute("SELECT * FROM zamowienia WHERE msgid_powiad=?", (mid,)).fetchone()
+        z = db.execute("SELECT z.* FROM powiad_zam p JOIN zamowienia z ON z.nr=p.nr WHERE p.msgid=?", (mid,)).fetchone()
         if z and f"Z#{z['nr']}]" in (m["temat"] or ""):
             platnosc_mateusza(db, poczta, u, m, dict(z))
             return
@@ -1420,12 +1482,21 @@ def podsumowanie(db, poczta, u, konta):
         flaga(db, "podsumowanie", dzis)
 
 
+def sprzataj(db):
+    """Stan nie rośnie bez końca: zdjęcia klientów po 90 dniach, z HTML stron zostają 3 ostatnie wersje na klienta."""
+    granica = (teraz() - dt.timedelta(days=90)).isoformat()
+    db.execute("DELETE FROM pliki WHERE msgid IN (SELECT msgid FROM wiadomosci WHERE kiedy < ?)", (granica,))
+    db.execute("UPDATE strony SET html='' WHERE id NOT IN (SELECT id FROM strony s WHERE "
+               "(SELECT COUNT(*) FROM strony t WHERE t.email=s.email AND t.id>=s.id) <= 3)")
+    db.commit()
+
+
 def bezpiecznie(opis, f, *a):
     try:
         f(*a)
     except Exception as e:
         licz["bledy"] += 1
-        log(f"{opis}: błąd", type(e).__name__, str(e)[:200])
+        log(f"{opis}: błąd", blad(e))
 
 
 def sprawdz_ustawienia(u, konta=None):
@@ -1439,6 +1510,10 @@ def sprawdz_ustawienia(u, konta=None):
 
 
 def przebieg(smtp_factory=None, imap_factory=None, runner=None):
+    if not (os.environ.get("GITHUB_ACTIONS") or os.environ.get("STYK_LOKALNIE") == "1" or smtp_factory):
+        # od 16.12.2026 obsługa działa w GitHub Actions; drugi egzemplarz (Windows) miałby własny stan i dublowałby odpowiedzi
+        log("Obsługa działa w GitHub Actions – lokalny przebieg wyłączony (wymuszenie: STYK_LOKALNIE=1).")
+        return 0
     u = ustawienia()
     konta = wczytaj_konta()
     sprawdz_ustawienia(u, konta)
@@ -1448,6 +1523,10 @@ def przebieg(smtp_factory=None, imap_factory=None, runner=None):
         return 0
     try:
         db = baza()
+        if os.environ.get("GITHUB_ACTIONS"):
+            with open(os.path.join(DOM, "ZAPISZ"), "w") as f:       # stan zapisujemy nawet po przerwanym przebiegu
+                f.write(teraz().isoformat())
+        sprzataj(db)
         poczta = Poczta(konta, u, smtp_factory, imap_factory)
         # przerwane w trakcie wysyłki: nie wysyłamy drugi raz, tylko pytamy Mateusza
         for w in db.execute("SELECT * FROM wiadomosci WHERE status='wysylanie'").fetchall():
@@ -1464,6 +1543,11 @@ def przebieg(smtp_factory=None, imap_factory=None, runner=None):
             bezpiecznie("Powiadomienie o szkicu", powiadom_o_szkicu, db, poczta, u, sz["nr"])
         for w in db.execute("SELECT * FROM wiadomosci WHERE status='eskalacja_niewyslana'").fetchall():
             bezpiecznie("Eskalacja", eskaluj, db, poczta, dict(w), u, json.loads(w["decyzja"] or "{}").get("notatka", ""))
+        for z in db.execute("SELECT * FROM zamowienia WHERE status='czeka' AND msgid_powiad IS NULL").fetchall():
+            w = ostatnia_od_klienta(db, z["email"])
+            if w:
+                bezpiecznie("Powiadomienie o płatności", nowe_zamowienie, db, poczta, w, u, {"notatka": "(ponowione powiadomienie)"},
+                            z["rata"], True)
         for ro in db.execute("SELECT uid FROM rozmowy WHERE powiadomiono=0").fetchall():
             bezpiecznie("Powiadomienie o rozmowie", powiadom_o_rozmowie, db, poczta, u, ro["uid"])
         pobierz(db, konta, u, imap_factory)
@@ -1477,7 +1561,7 @@ def przebieg(smtp_factory=None, imap_factory=None, runner=None):
             widziane.add(w["odpisz_na"])
             nowe.append(w)
         nowe = sorted(nowe, key=lambda w: w["kiedy"])[:int(u["maks_wiadomosci_na_przebieg"])]
-        stan = {"auto": 0, "strony": 0}
+        stan = {"auto": 0, "strony": 0, "koniec": float(os.environ.get("STYK_KONIEC") or "inf")}
         for w in nowe:
             # klient napisał znowu, a jego szkic czeka: stary szkic jest nieaktualny
             for sz in db.execute("SELECT s.nr FROM szkice s JOIN wiadomosci x ON x.msgid=s.msgid_wej WHERE s.status='czeka' AND x.odpisz_na=?",
@@ -1490,10 +1574,13 @@ def przebieg(smtp_factory=None, imap_factory=None, runner=None):
                 continue
             try:
                 obsluz(db, poczta, w, u, runner, stan)
+            except JuzWyslane:
+                db.rollback()
+                zakoncz(db, w, "odpowiedziano")
             except Exception as e:
                 licz["bledy"] += 1
-                log("Błąd przy wiadomości:", type(e).__name__, str(e)[:200])
-                log(traceback.format_exc()[-800:])
+                log("Błąd przy wiadomości:", blad(e))
+                log(slad())
                 db.rollback()
                 db.execute("UPDATE wiadomosci SET proby=COALESCE(proby,0)+1 WHERE msgid=? AND status='nowa'", (w["msgid"],))
                 db.commit()
@@ -1518,14 +1605,15 @@ def petla():
     koniec = time.time() + 60 * int(os.environ.get("OBSLUGA_MINUT", "50"))
     co = 60 * int(os.environ.get("OBSLUGA_CO", "5"))
     kod = 0
+    os.environ["STYK_KONIEC"] = str(koniec)          # dema/projekty nie zaczynają się po czasie joba
     while True:
         start = time.time()
         try:
             kod = przebieg() or kod
         except Exception as e:
             kod = 1
-            log("BŁĄD przebiegu:", type(e).__name__, str(e)[:300])
-            log(traceback.format_exc()[-1500:])
+            log("BŁĄD przebiegu:", blad(e))
+            log(slad())
         with open(os.path.join(DOM, "ZAPISZ"), "w") as f:
             f.write(teraz().isoformat())
         for k in licz:
@@ -1651,8 +1739,8 @@ def main(argv):
     except FileNotFoundError as e:
         log("BŁĄD: brak pliku", e.filename)
     except Exception as e:
-        log("BŁĄD:", type(e).__name__, str(e)[:300])
-        log(traceback.format_exc()[-1500:])
+        log("BŁĄD:", blad(e))
+        log(slad())
     return 1
 
 

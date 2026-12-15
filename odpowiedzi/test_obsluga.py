@@ -548,3 +548,31 @@ def test_kwoty_z_oferty(o):
     u = o.ustawienia()
     assert o.kwoty_z_oferty("od 1 900 zł, zaliczka 950 zł, opieka od 100 zł", u)
     assert not o.kwoty_z_oferty("2 500 zł", u) and not o.kwoty_z_oferty("1,5 tys. zł", u) and not o.kwoty_z_oferty("100 EUR", u)
+
+
+def test_zaplacone_tylko_jednoznaczne(o):
+    for t in ("zapłacone", "Zaplacone", "wpłynęło", "opłacone"):
+        assert o.ZAPLACONE_RE.fullmatch(o.pierwsza_linia(t))
+    for t in ("ok, sprawdzę", "tak naprawdę jeszcze nie wpłynęło", "okaże się jutro", "niezapłacone", "nie zapłacone"):
+        assert not o.ZAPLACONE_RE.fullmatch(o.pierwsza_linia(t))
+
+
+def test_juz_wyslane_nie_dubluje(o, monkeypatch):
+    sk = Skrzynki()
+    L = "kontakt@getstykcompany.pl"
+    sk.dodaj(L, odp(sk, L, "a@a.pl", L, "Re: x", "ile kosztuje?"))
+    monkeypatch.setattr(o.Poczta, "juz_odpowiedziano", lambda self, a, m: True)
+    r = runner_z({"kosztuje": {"kategoria": "pytanie", "akcja": "odpowiedz", "tresc": "Dzień dobry, od 1 900 zł.", "notatka": ""}})
+    o.przebieg(sk.smtp, sk.imap, r)
+    o.przebieg(sk.smtp, sk.imap, r)
+    assert not sk.wyslane
+    assert o.baza().execute("SELECT status FROM wiadomosci WHERE od='a@a.pl'").fetchone()[0] == "odpowiedziano"
+
+
+def test_html_bez_skryptow_i_obcych_zasobow():
+    import strony
+    h = ("<!doctype html><html><head><script>alert(1)</script><style>@import url(https://zly.pl/a.css); "
+         "b{background:url('https://zly.pl/x.png')} </style><link href=\"https://fonts.googleapis.com/css2?family=Inter\" rel=stylesheet>"
+         "</head><body onload=\"x()\"><img src=\"img/1.jpg\" srcset=\"https://zly.pl/a 2x\">" + "<p>t</p>" * 500 + "</body></html>")
+    wyn, _ = strony.zrob_strone(lambda *a, **k: {"html": h, "podsumowanie": ""}, {})
+    assert "zly.pl" not in wyn and "<script" not in wyn and "onload" not in wyn and "fonts.googleapis.com" in wyn and "img/1.jpg" in wyn

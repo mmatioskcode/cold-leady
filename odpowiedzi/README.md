@@ -1,3 +1,23 @@
+# Obsługa klientów (GitHub Actions, od 16.12.2026)
+
+Działa w chmurze GitHuba: workflow `.github/workflows/obsluga.yml`, bez komputera Mateusza i bez wpisywania haseł
+(skrzynki: sekrety KONTA_JSON + KONTA_HASLO jak wysyłka; Claude: sekret ANTHROPIC_API_KEY; DKIM: DKIM_KLUCZ). Jeden job pracuje ~50 min
+(przebieg co 5 min), zapisuje zaszyfrowany stan (LEADY_HASLO; cache + artefakt `obsluga-stan`) i sam uruchamia następny, 6:00–21:30.
+Powiadomienia do Mateusza: sekret POWIADOM_EMAIL, a bez niego TEST_ODBIORCA. Model: zmienna CLAUDE_MODEL (domyślnie claude-opus-5-5).
+
+Etapy klienta (Claude prowadzi sam, Mateusz tylko płatności i telefony):
+1. Odpowiedź na cold mail: pytania i ceny z oferty (`oferta.md`, kwoty z listy `dozwolone_kwoty`) wychodzą automatycznie.
+2. „Tak, poproszę” → od razu darmowe demo: Claude robi stronę HTML (`strony.py`), Chrome robi zrzuty (komputer + telefon),
+   klient dostaje je w załączniku. Uwagi → kolejna wersja (do 3 wersji demo). Dane firmy z bazy wysyłki (CEIDG), zdjęcia/logo z maili klienta.
+3. „Bierzemy” → warunki (1 900 zł, 50% zaliczki) + prośba o dane do faktury; Mateusz dostaje „[Styk Z#n] Płatność” z danymi.
+   Mateusz odpisuje „zapłacone” → klient dostaje potwierdzenie, dzień później projekt strony (do 4 wersji z poprawkami).
+4. Akceptacja projektu → „[Styk Z#n]” druga rata; „zapłacone” → klient dostaje potwierdzenie, Mateusz paczkę ZIP strony do publikacji.
+Rozmowy telefoniczne: Claude umawia termin, Mateusz dostaje zaproszenie .ics. Skargi/RODO/nietypowe → do Mateusza.
+Ochrona: nic dwa razy (sprawdzenie „Wysłanych”), nic do wypisanych/odmawiających, stykcompany.pl nigdy nie wysyła,
+publiczny log bez adresów i treści.
+
+Poniżej opis wersji windowsowej (wyłączona: lokalny przebieg działa tylko z STYK_LOKALNIE=1, żeby nie dublować odpowiedzi).
+
 # Obsługa odpowiedzi (Windows Mateusza + Claude Code z subskrypcji)
 
 Instrukcja dla Mateusza: [INSTRUKCJA.md](INSTRUKCJA.md). Tu opis techniczny.
