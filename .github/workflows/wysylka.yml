@@ -28,6 +28,11 @@ on:
         required: false
         type: choice
         options: [nie, tak]
+      dokoncz:
+        description: 'tylko produkcja: tak = wyślij całą resztę dzisiejszej puli w jednym przebiegu (także po 16, do 21)'
+        required: false
+        type: choice
+        options: [nie, tak]
       test_odbiorca:
         description: 'tylko test: adres zamiast sekretu TEST_ODBIORCA (np. z mail-tester.com)'
         required: false
@@ -147,6 +152,7 @@ jobs:
           WYSYLKA_WLACZONA: ${{ vars.WYSYLKA_WLACZONA }}
           PIERWSZY_START: ${{ inputs.pierwszy_start }}
           WZNOW: ${{ inputs.wznow }}
+          DOKONCZ: ${{ inputs.dokoncz }}
           CEL_NOWYCH: ${{ vars.CEL_NOWYCH || '500' }}
           LIMIT_DOMENA: ${{ vars.LIMIT_DOMENA || '36' }}
           SMTP_HOST: ${{ vars.SMTP_HOST }}
@@ -190,7 +196,7 @@ jobs:
           retention-days: 30
       - name: Uruchom następny przebieg
         # cron bywa gubiony: w oknie wysyłki udany przebieg produkcyjny od razu kolejkuje następny (concurrency: jeden naraz)
-        if: success() && steps.t.outputs.tryb == 'produkcja' && steps.zapis.outputs.zapisz == 'tak' && steps.zapis.outputs.dalej == 'tak'
+        if: success() && steps.t.outputs.tryb == 'produkcja' && inputs.dokoncz != 'tak' && steps.zapis.outputs.zapisz == 'tak' && steps.zapis.outputs.dalej == 'tak'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

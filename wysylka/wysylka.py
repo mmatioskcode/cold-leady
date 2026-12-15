@@ -34,8 +34,9 @@ NADAWCA_NAZWA = os.environ.get("NADAWCA_NAZWA", "Mateusz Lech")
 CEL_NOWYCH = int(os.environ.get("CEL_NOWYCH", "500"))
 LIMIT_DOMENA = int(os.environ.get("LIMIT_DOMENA", "36"))   # 42×36 = 1512 ≥ 500+500+500
 LIMIT_KONTO_H = int(os.environ.get("LIMIT_KONTO_H", "150"))
-OKNO = (int(os.environ.get("OKNO_OD", "8")), int(os.environ.get("OKNO_DO", "16")))
-PRZEBIEG_MIN = float(os.environ.get("PRZEBIEG_MIN", "27"))
+DOKONCZ = os.environ.get("DOKONCZ") == "tak"                  # ręcznie: wyślij całą resztę dzisiejszej puli w jednym przebiegu, też po 16
+OKNO = (int(os.environ.get("OKNO_OD") or "8"), 21 if DOKONCZ else int(os.environ.get("OKNO_DO") or "16"))
+PRZEBIEG_MIN = 38.0 if DOKONCZ else float(os.environ.get("PRZEBIEG_MIN") or "27")
 CO_ILE_MIN = 30                                   # co ile minut startuje przebieg (cron)
 ODSTEP = (float(os.environ.get("ODSTEP_MIN_S", "4")), float(os.environ.get("ODSTEP_MAX_S", "60")))
 PROG_ODBIC = float(os.environ.get("PROG_ODBIC", "0.02"))
@@ -741,7 +742,7 @@ def ile_teraz(n_zadan, t):
 
 def wysylaj(db, konta, sekw, kk, dzis, zle, tryb, sleep=time.sleep):
     wszystkie = plan(db, konta, dzis, zle)
-    zadania = przeplataj(wszystkie)[:ile_teraz(len(wszystkie), teraz())]
+    zadania = przeplataj(wszystkie)[:len(wszystkie) if DOKONCZ else ile_teraz(len(wszystkie), teraz())]
     deadline = min(teraz() + dt.timedelta(minutes=PRZEBIEG_MIN), koniec_okna(teraz()))
     for i, (lead, krok, nadawca, konto) in enumerate(zadania):
         if teraz() >= deadline:
