@@ -588,3 +588,12 @@ def test_smtp_465_bez_ssl_przechodzi_na_starttls_587(S, monkeypatch):
     S.w.polacz_smtp("smtp.dpoczta.test", 587, "getstykcompany.pl")
     assert proby == [("ssl", "smtp.dpoczta.test", 465), ("plain", "smtp.dpoczta.test", 587), ("starttls",),
                      ("plain", "smtp.dpoczta.test", 587), ("starttls",)]
+
+
+def test_tryb_test_wybrane_domeny_i_jeden_krok(S, monkeypatch):
+    monkeypatch.setenv("TRYB", "test")
+    monkeypatch.setenv("TEST_ODBIORCA", "test-abc@srv1.mail-tester.com")
+    monkeypatch.setenv("TEST_DOMENY", " gostykcompany.pl ,trystykcompany.pl")
+    monkeypatch.setenv("TEST_KROKI", "1")
+    assert S.run(PON) == 0
+    assert sorted(m["from"].addresses[0].domain for m in S.zb.maile) == ["gostykcompany.pl", "trystykcompany.pl"]
