@@ -7,7 +7,7 @@ Pliki do repo `mmatioskcode/cold-leady`:
 ## Co robi
 Co 30 min w dni robocze 8–16 (bez świąt): importuje nowe partie leadów z workflow „Cold leady”, czyta skrzynki nadawców (IMAP)
 (odpowiedzi, odbicia, wypisania), wysyła follow-upy i nowe maile 1. Sekwencja: mail 1 → FU1 po 3 dniach rob. → FU2 po 4 kolejnych,
-w jednym wątku, z tego samego adresu. Limit 35/domenę/dzień po rozgrzaniu (rampa 5→10→…→35 przez ~30 dni realnej wysyłki).
+w jednym wątku, z tego samego adresu. Limit 36/domenę/dzień po rozgrzaniu (42×36 = 1512 ≥ 500+500+500; rampa 5→10→…→36 przez ~30 dni realnej wysyłki).
 Każdy wysłany mail ma kopię w folderze IMAP „Cold-wyslane” na koncie nadawcy (księga; w Dovecocie Hostido/domena.pl to `INBOX.Cold-wyslane`, prefiks wykrywany sam przez NAMESPACE/LIST): nawet jeśli stan w GitHubie się cofnie, firma nie dostanie drugiego maila 1.
 
 ## Ustawienia (Settings → Secrets and variables → Actions) – wpisuje Mateusz
@@ -25,7 +25,7 @@ Zmienne:
 - `STOPKA` – opcjonalna (decyzja 14.12: domyślnie brak stopki); jeśli ustawiona, `\n` = nowa linia, bez nawiasów [ ]
 - `WYSYLKA_WLACZONA` = `tak` dopiero po opinii prawnika
 - `TRYB_HARMONOGRAM` = `produkcja`, gdy harmonogram ma wysyłać (domyślnie sucho)
-- opcjonalnie `CEL_NOWYCH` (500), `LIMIT_DOMENA` (35), `NADAWCA_NAZWA`
+- opcjonalnie `CEL_NOWYCH` (500), `LIMIT_DOMENA` (36), `NADAWCA_NAZWA`
 
 ## Start
 1. Actions → Wysyłka → Run workflow → `test` (po 3 maile z każdego aliasu na TEST_ODBIORCA) – sprawdzić, czy dochodzą do skrzynki odbiorczej.

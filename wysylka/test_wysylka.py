@@ -451,6 +451,9 @@ def test_swieta():
     import wysylka as w
     assert w.wielkanoc(2027) == dt.date(2027, 3, 28) and w.wielkanoc(2026) == dt.date(2026, 4, 5)
     assert not w.roboczy(dt.date(2026, 12, 24)) and not w.roboczy(dt.date(2027, 3, 29)) and w.roboczy(dt.date(2026, 12, 23))
+    assert w.roboczy(dt.date(2027, 1, 9)) and not w.roboczy(dt.date(2027, 1, 10))        # sobota tak, niedziela nie
+    assert w.plus_robocze(dt.date(2027, 1, 8), 3) == dt.date(2027, 1, 12)               # pt + 3 (sob, pon, wt)
+    assert w.LIMIT_DOMENA * 42 >= 1500
 
 
 def test_bez_stopki_wysyla_bez_podpisu(S, monkeypatch):
