@@ -148,5 +148,15 @@
     "mail1": "Dzień dobry,\n\ngdy ktoś wpisze w Google „suknie ślubne {{miasto}}”, może trafić na wizytówkę firmy {{nazwa_firmy}}, ale nie znajdzie Państwa strony internetowej.\n\nPrzed umówieniem przymiarki przyszłe panny młode zwykle przeglądają kolekcje, sprawdzają przedział cen i to, jak się zapisać. Gdy tego nie znajdą, piszą z tymi samymi pytaniami albo umawiają się tam, gdzie wcześniej obejrzały suknie na stronie.\n\nCzy byliby Państwo zainteresowani taką stroną? Jeśli tak, przygotujemy jej demo, zupełnie za darmo i bez zobowiązań.",
     "fu1": "Dzień dobry,\n\nwracam krótko do poprzedniej wiadomości. Przyszłe panny młode zwykle zapisują się na przymiarki w kilku salonach i wybierają je po zdjęciach kolekcji. Strona z galerią sukien i zapisem na przymiarkę pomaga salonowi trafić na tę krótką listę.\n\nCzy taka strona byłaby dla Państwa interesująca? Jeśli tak, przygotujemy demo, całkowicie za darmo. Wystarczy krótka odpowiedź.",
     "fu2": "Dzień dobry,\n\nto ostatnia wiadomość w tej sprawie. Jeśli firma {{nazwa_firmy}} chciałaby mieć stronę pod kątem przyszłych panien młodych, które wybierają salon, przygotujemy jej demo zupełnie za darmo.\n\nCzy to temat dla Państwa?"
+  },
+  "fizjoterapia": {
+    "tematy": [
+      "{{nazwa_firmy}} – strona internetowa",
+      "Strona internetowa – czy to temat dla Państwa?",
+      "Strona gabinetu fizjoterapii"
+    ],
+    "mail1": "Dzień dobry,\n\ngdy ktoś wpisze w Google „fizjoterapeuta {{miasto}}”, może trafić na wizytówkę firmy {{nazwa_firmy}}, ale nie znajdzie Państwa strony internetowej.\n\nPacjenci z bólem kręgosłupa czy po urazie zwykle chcą przed wizytą sprawdzić, z czym przychodzić, jakie terapie są w ofercie, ile kosztuje wizyta i czy jest możliwa wizyta domowa. Gdy tego nie znajdą, dzwonią z tymi samymi pytaniami albo umawiają się tam, gdzie wszystko przeczytali na stronie.\n\nCzy byliby Państwo zainteresowani taką stroną? Jeśli tak, przygotujemy jej demo, zupełnie za darmo i bez zobowiązań.",
+    "fu1": "Dzień dobry,\n\nwracam krótko do poprzedniej wiadomości. Pacjent szuka fizjoterapeuty zwykle wtedy, gdy już boli, często wieczorem. Strona z opisem terapii, cennikiem i możliwością umówienia wizyty odpowiada mu od razu, zanim zadzwoni do innego gabinetu.\n\nCzy taka strona byłaby dla Państwa interesująca? Jeśli tak, przygotujemy demo, całkowicie za darmo. Wystarczy krótka odpowiedź.",
+    "fu2": "Dzień dobry,\n\nto ostatnia wiadomość w tej sprawie. Jeśli firma {{nazwa_firmy}} chciałaby mieć stronę pod kątem pacjentów, którzy szukają fizjoterapeuty po urazie albo z bólem kręgosłupa, przygotujemy jej demo zupełnie za darmo.\n\nCzy to temat dla Państwa?"
   }
 }

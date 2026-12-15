@@ -8,11 +8,11 @@ name: Cold leady
 # Partia = 500 leadów na jeden dzień roboczy, zbierana w kilku kolejnych przebiegach, z zapasem 3 dni roboczych naprzód.
 # Cron GitHuba realnie startuje ok. 2 z 8 przebiegów na dobę, więc przebieg, który nie skończył zapasu, sam uruchamia następny.
 # CEIDG daje realnie ok. 550-600 zapytań/h, z czego ok. 12% to leady: 500 leadów to ok. 7 h pracy na partię.
-# Start co 3 godziny, całą dobę i w weekend (minuty w publicznym repo są darmowe). Przebiegi idą po kolei (concurrency),
+# Start co godzinę (przebieg przy pełnym zapasie albo przerwie CEIDG kończy się w minutę), całą dobę i w weekend (minuty w publicznym repo są darmowe). Przebiegi idą po kolei (concurrency),
 # a przebieg, który zastanie pełną partię, kończy się po minucie. Weekendowe przebiegi zbierają na poniedziałek.
 on:
   schedule:
-    - cron: '13 */3 * * *'
+    - cron: '13 * * * *'
   workflow_dispatch:
     inputs:
       tryb:
