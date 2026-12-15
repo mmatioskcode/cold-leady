@@ -1,4 +1,4 @@
-"""Wysyłka cold maili StykCompany: sekwencja 3 maili (mail 1, FU1 po 3 dniach rob., FU2 po kolejnych 4) z kont OVH (SMTP/IMAP).
+"""Wysyłka cold maili StykCompany: sekwencja 3 maili (mail 1, FU1 po 3 dniach rob., FU2 po kolejnych 4) z własnych skrzynek (SMTP/IMAP: Hostido, domena.pl lub inny serwer).
 
 Działa w GitHub Actions (workflow „Wysyłka”), co 30 min w oknie pon–pt. Każdy przebieg produkcyjny:
   1. importuje nowe leady z plików WEJSCIE/<id_artefaktu>__*.csv (odszyfrowane partie z workflow „Cold leady”),
@@ -11,7 +11,7 @@ Działa w GitHub Actions (workflow „Wysyłka”), co 30 min w oknie pon–pt. 
 
 Tryby (TRYB): sucho = liczy na kopii stanu w pamięci, nic nie wysyła, nic nie zapisuje; test = po 3 maile z każdego aliasu na TEST_ODBIORCA,
 bez zapisu stanu; produkcja = prawdziwa wysyłka, tylko gdy WYSYLKA_WLACZONA=tak (inaczej działa jak sucho); stopka STOPKA opcjonalna, ale bez znaczników [..].
-Repo jest publiczne: log i podsumowanie zawierają tylko liczby. Hasła tylko z sekretu KONTA_JSON, nigdy nie są wypisywane.
+Repo jest publiczne: log i podsumowanie zawierają tylko liczby. Hasła tylko z sekretów KONTA_HASLO/KONTA_JSON, nigdy nie są wypisywane.
 """
 import csv, datetime as dt, email.utils, glob, imaplib, json, os, random, re, smtplib, sqlite3, ssl, sys, time
 from email.header import decode_header, make_header
@@ -24,9 +24,11 @@ PL = ZoneInfo("Europe/Warsaw")
 TU = os.path.dirname(os.path.abspath(__file__))
 STAN = os.environ.get("STAN", "stan")
 WEJSCIE = os.environ.get("WEJSCIE", "wejscie")
-SMTP_HOST = os.environ.get("SMTP_HOST", "smtp.mail.ovh.net")
+# serwer poczty: domyślny dla wszystkich kont (zmienne SMTP_HOST/IMAP_HOST), konto w KONTA_JSON może mieć własne
+# smtp_host/imap_host/smtp_port/imap_port (np. część kont na Hostido, część na darmowej poczcie domena.pl)
+SMTP_HOST = os.environ.get("SMTP_HOST", "")
 SMTP_PORT = int(os.environ.get("SMTP_PORT", "465"))
-IMAP_HOST = os.environ.get("IMAP_HOST", "imap.mail.ovh.net")
+IMAP_HOST = os.environ.get("IMAP_HOST", "")
 IMAP_PORT = int(os.environ.get("IMAP_PORT", "993"))
 NADAWCA_NAZWA = os.environ.get("NADAWCA_NAZWA", "Mateusz Lech")
 CEL_NOWYCH = int(os.environ.get("CEL_NOWYCH", "500"))
@@ -308,23 +310,51 @@ def wypisz(db, em, powod):
 def polacz_imap(k, imap_factory):
     if imap_factory:
         return imap_factory(k)
-    im = imaplib.IMAP4_SSL(IMAP_HOST, IMAP_PORT, ssl_context=ssl.create_default_context(), timeout=60)
+    im = imaplib.IMAP4_SSL(k.get("imap_host") or IMAP_HOST, int(k.get("imap_port") or IMAP_PORT),
+                           ssl_context=ssl.create_default_context(), timeout=60)
     im.login(k["login"], k["haslo"])
     return im
 
 
-def foldery_do_czytania(im):
-    wyn = ["INBOX"]
+def q(folder):
+    return '"' + folder.replace('"', '') + '"'
+
+
+def foldery(im):
+    """(foldery do czytania, folder księgi). Nazwy z LIST, prefiks z NAMESPACE: działa z OVH/Zimbrą („Junk”, „Cold-wyslane”)
+    i z Dovecotem Hostido/domena.pl („INBOX.spam”, „INBOX.Cold-wyslane”). Wynik zapamiętany na połączeniu."""
+    if getattr(im, "_cold_foldery", None):
+        return im._cold_foldery
+    wyn, ksiega, prefiks = ["INBOX"], None, ""
+    try:
+        typ, ns = im.namespace()
+        s = ns[0].decode(errors="ignore") if ns and isinstance(ns[0], bytes) else str(ns[0] if ns else "")
+        m = re.match(r'\s*\(\(\s*"([^"]*)"', s)
+        if typ == "OK" and m:
+            prefiks = m.group(1)                       # np. „INBOX.” w Dovecocie, „” w Zimbrze
+    except Exception:
+        pass
     try:
         typ, lista = im.list()
         for l in lista or []:
             s = l.decode(errors="ignore") if isinstance(l, bytes) else str(l)
-            m = re.search(r'"?([^"]*(?:Junk|Spam)[^"]*)"?\s*$', s, re.I)
-            if m:
-                wyn.append(m.group(1))
+            m = re.match(r'\s*\(([^)]*)\)\s+(?:"(?:[^"\\]|\\.)*"|NIL)\s+(.+?)\s*$', s, re.I)
+            if not m or re.search(r"\\Noselect", m.group(1), re.I):
+                continue
+            flagi, nazwa = m.group(1), m.group(2).strip().strip('"')
+            ost = re.split(r"[./]", nazwa)[-1]         # ostatni człon, np. „spam” z „INBOX.spam”
+            if ost.lower() == FOLDER_KSIEGA.lower():
+                ksiega = nazwa
+            elif (re.search(r"\\Junk", flagi, re.I) or re.search(r"junk|spam", ost, re.I)) and len(wyn) < 3:
+                wyn.append(nazwa)
     except Exception:
         pass
-    return wyn[:3]
+    im._cold_foldery = (wyn, ksiega or prefiks + FOLDER_KSIEGA)
+    return im._cold_foldery
+
+
+def foldery_do_czytania(im):
+    return foldery(im)[0]
 
 
 def czytaj_skrzynki(db, konta, imap_factory=None):
@@ -334,7 +364,7 @@ def czytaj_skrzynki(db, konta, imap_factory=None):
         try:
             im = polacz_imap(k, imap_factory)
             for folder in foldery_do_czytania(im):
-                typ, _ = im.select(f'"{folder}"' if " " in folder else folder, readonly=True)
+                typ, _ = im.select(q(folder), readonly=True)
                 if typ != "OK":
                     continue
                 uv = im.response("UIDVALIDITY")[1][0]
@@ -364,7 +394,7 @@ def czytaj_skrzynki(db, konta, imap_factory=None):
     return zle
 
 
-# ---------------- księga wysłanych (trwała, w skrzynkach OVH) ----------------
+# ---------------- księga wysłanych (trwała, w skrzynkach nadawców) ----------------
 def do_ksiegi(im, msg, krok, sek):
     kopia = EmailMessage()
     for h, v in msg.items():
@@ -373,7 +403,7 @@ def do_ksiegi(im, msg, krok, sek):
     kopia["X-Cold-Krok"] = str(krok)
     kopia["X-Cold-Sekwencja"] = sek
     kopia.set_content(msg.get_content(), charset="utf-8")
-    typ, _ = im.append(FOLDER_KSIEGA, "(\\Seen)", imaplib.Time2Internaldate(time.time()), kopia.as_bytes())
+    typ, _ = im.append(q(foldery(im)[1]), "(\\Seen)", imaplib.Time2Internaldate(time.time()), kopia.as_bytes())
     if typ != "OK":
         raise RuntimeError("APPEND odrzucony")
 
@@ -385,8 +415,9 @@ def uzgodnij_z_ksiega(db, konta, imap_factory, zle):
             continue
         try:
             im = polacz_imap(k, imap_factory)
-            im.create(FOLDER_KSIEGA)
-            typ, _ = im.select(FOLDER_KSIEGA, readonly=True)
+            fk = foldery(im)[1]
+            im.create(q(fk))                              # istniejący folder: serwer odpowie NO, to nie błąd
+            typ, _ = im.select(q(fk), readonly=True)
             if typ != "OK":
                 raise RuntimeError("brak folderu księgi")
             od = (teraz() - dt.timedelta(days=KSIEGA_DNI)).strftime("%d-%b-%Y")
@@ -540,7 +571,9 @@ class Konta:
             if self.sf:
                 self.smtp[konto] = self.sf(konto)
             else:
-                s = smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=ssl.create_default_context(), timeout=60,
+                k = self.konta[konto]
+                s = smtplib.SMTP_SSL(k.get("smtp_host") or SMTP_HOST, int(k.get("smtp_port") or SMTP_PORT),
+                                     context=ssl.create_default_context(), timeout=60,
                                      local_hostname=domena(konto))
                 s.login(konto, self.konta[konto]["haslo"])
                 self.smtp[konto] = s
@@ -730,6 +763,16 @@ def podsumowanie(db, tryb):
             f.write("## Wysyłka\n```\n" + txt + "\n```\n")
 
 
+def wczytaj_konta():
+    """KONTA_JSON bez haseł + jedno wspólne hasło z sekretu KONTA_HASLO; konto może mieć własne "haslo"."""
+    konta = json.loads(os.environ.get("KONTA_JSON") or "[]")
+    wspolne = os.environ.get("KONTA_HASLO", "")
+    for k in konta:
+        if not k.get("haslo") and wspolne:
+            k["haslo"] = wspolne
+    return konta
+
+
 def main(smtp_factory=None, imap_factory=None, sleep=time.sleep, now=None):
     if now:
         _zegar[0] = now
@@ -738,9 +781,13 @@ def main(smtp_factory=None, imap_factory=None, sleep=time.sleep, now=None):
     tryb = os.environ.get("TRYB", "sucho")
     if tryb not in ("sucho", "test", "produkcja"):
         sys.exit("Nieznany TRYB")
-    konta = json.loads(os.environ.get("KONTA_JSON") or "[]")
+    konta = wczytaj_konta()
     if any(zakazana(a) for k in konta for a in [k.get("login")] + list(k.get("nadawcy") or [])):
         sys.exit("KONTA_JSON zawiera konto albo alias w domenie stykcompany.pl – z tej domeny nie wysyłamy cold maili. Usuń je z sekretu.")
+    if not (smtp_factory and imap_factory):
+        brak = [nr for nr, k in enumerate(konta, 1) if not (k.get("smtp_host") or SMTP_HOST) or not (k.get("imap_host") or IMAP_HOST)]
+        if brak:
+            sys.exit(f"Brak serwera poczty dla kont nr {brak}: ustaw zmienne SMTP_HOST/IMAP_HOST albo smtp_host/imap_host w KONTA_JSON")
     sekw = json.load(open(os.environ.get("SEKWENCJE", os.path.join(TU, "sekwencje.json")), encoding="utf-8"))
     if tryb == "produkcja" and os.environ.get("WYSYLKA_WLACZONA") != "tak":
         log("Produkcja wyłączona (WYSYLKA_WLACZONA != tak) – przebieg na sucho")
@@ -748,6 +795,8 @@ def main(smtp_factory=None, imap_factory=None, sleep=time.sleep, now=None):
     if tryb in ("produkcja", "test"):
         if not konta:
             sys.exit("Brak sekretu KONTA_JSON")
+        if any(not k.get("haslo") for k in konta):
+            sys.exit("Brak hasła: ustaw sekret KONTA_HASLO albo pole haslo w KONTA_JSON")
         if "[" in stopka() or "UZUPEŁNI" in stopka().upper():          # stopka opcjonalna (decyzja Mateusza 14.12), ale bez placeholderów
             sys.exit("Stopka z niewypełnionym polem [..] – nie wysyłam")
     db = baza(tryb, os.environ.get("PIERWSZY_START") == "tak")
