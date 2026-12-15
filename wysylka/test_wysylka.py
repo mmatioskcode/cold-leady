@@ -637,3 +637,28 @@ def test_rozgrzewka_codziennie_potem_pon_sob(S):
                     f"<r{i}@x>", "ok"))
     assert S.w.limit_domeny(db, "gostykcompany.pl", nd) == S.w.LIMIT_DOMENA
     assert S.w.dzien_wysylki(db, konta, sob) and not S.w.dzien_wysylki(db, konta, nd) and not S.w.dzien_wysylki(db, konta, swieto)
+
+
+def test_ksiega_ponawia_po_zerwanym_imap(monkeypatch):
+    sys.path.insert(0, TU)
+    import wysylka as w
+    polaczenia, zapisy = [], []
+
+    class Im:
+        def __init__(self):
+            self.nr = len(polaczenia)
+            polaczenia.append(self)
+
+        def logout(self):
+            pass
+
+    def do_ksiegi(im, msg, krok, sek):
+        if im.nr == 0:
+            raise w.imaplib.IMAP4.abort("socket error: EOF")
+        zapisy.append(im.nr)
+
+    monkeypatch.setattr(w, "polacz_imap", lambda k, f=None: Im())
+    monkeypatch.setattr(w, "do_ksiegi", do_ksiegi)
+    kk = w.Konta([{"login": "kontakt@gostykcompany.pl", "haslo": "x", "nadawcy": []}])
+    kk.zapisz_w_ksiedze("kontakt@gostykcompany.pl", None, 1, "s")
+    assert zapisy == [1] and "kontakt@gostykcompany.pl" not in kk.wylaczone

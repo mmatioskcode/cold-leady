@@ -654,9 +654,19 @@ class Konta:
         if not self.ksiega:
             return
         try:
-            if konto not in self.imap:
+            try:
+                if konto not in self.imap:
+                    self.imap[konto] = polacz_imap(self.konta[konto], self.imf)
+                do_ksiegi(self.imap[konto], msg, krok, sek)
+            except Exception:
+                # serwer zrywa bezczynne połączenie IMAP (15.12: „abort” po kilku minutach) – jedno ponowienie na świeżym
+                stare = self.imap.pop(konto, None)
+                try:
+                    stare and stare.logout()
+                except Exception:
+                    pass
                 self.imap[konto] = polacz_imap(self.konta[konto], self.imf)
-            do_ksiegi(self.imap[konto], msg, krok, sek)
+                do_ksiegi(self.imap[konto], msg, krok, sek)
         except Exception as e:
             self.imap.pop(konto, None)
             self.wylaczone.add(konto)              # bez księgi nie wysyłamy dalej z tego konta
