@@ -307,11 +307,31 @@ def wypisz(db, em, powod):
     db.execute("UPDATE leady SET status='wypisany', nastepny=NULL WHERE email=?", (em,))
 
 
+def polacz_smtp(host, port, nazwa):
+    """465 = SSL od razu, inny port = STARTTLS. Gdy 465 nie mówi SSL (WRONG_VERSION_NUMBER), próba STARTTLS na 587."""
+    if port == 465:
+        try:
+            return smtplib.SMTP_SSL(host, 465, context=ssl.create_default_context(), timeout=60, local_hostname=nazwa)
+        except ssl.SSLError as e:
+            log("SMTP: 465 bez SSL (" + type(e).__name__ + "), próbuję STARTTLS na 587")
+            port = 587
+    s = smtplib.SMTP(host, port, timeout=60, local_hostname=nazwa)
+    s.starttls(context=ssl.create_default_context())
+    return s
+
+
 def polacz_imap(k, imap_factory):
     if imap_factory:
         return imap_factory(k)
-    im = imaplib.IMAP4_SSL(k.get("imap_host") or IMAP_HOST, int(k.get("imap_port") or IMAP_PORT),
-                           ssl_context=ssl.create_default_context(), timeout=60)
+    host, port = k.get("imap_host") or IMAP_HOST, int(k.get("imap_port") or IMAP_PORT)
+    if port == 993:
+        try:
+            im = imaplib.IMAP4_SSL(host, 993, ssl_context=ssl.create_default_context(), timeout=60)
+        except ssl.SSLError:                    # serwer bez SSL na 993: STARTTLS na 143
+            port = 143
+    if port != 993:
+        im = imaplib.IMAP4(host, port, timeout=60)
+        im.starttls(ssl_context=ssl.create_default_context())
     im.login(k["login"], k["haslo"])
     return im
 
@@ -572,9 +592,7 @@ class Konta:
                 self.smtp[konto] = self.sf(konto)
             else:
                 k = self.konta[konto]
-                s = smtplib.SMTP_SSL(k.get("smtp_host") or SMTP_HOST, int(k.get("smtp_port") or SMTP_PORT),
-                                     context=ssl.create_default_context(), timeout=60,
-                                     local_hostname=domena(konto))
+                s = polacz_smtp(k.get("smtp_host") or SMTP_HOST, int(k.get("smtp_port") or SMTP_PORT), domena(konto))
                 s.login(konto, self.konta[konto]["haslo"])
                 self.smtp[konto] = s
         return self.smtp[konto]
@@ -740,15 +758,26 @@ def wysylaj(db, konta, sekw, kk, dzis, zle, tryb, sleep=time.sleep):
 
 def tryb_test(konta, sekw, kk):
     """Po 3 maile (mail 1, FU1, FU2 w jednym wątku) z każdego aliasu na TEST_ODBIORCA."""
+    bledy = []
     for k in konta:
         for n in k["nadawcy"]:
             lead = {"email": os.environ["TEST_ODBIORCA"], "firma": "Test Detailing", "miasto": "Olsztyn", "sekwencja": "detailing",
                     "temat": None, "msgid1": None, "msgid_ost": None}
-            for krok in (1, 2, 3):
-                msg, temat, mid = zbuduj(lead, krok, n, sekw)
-                kk.wyslij(k["login"], msg)
-                lead.update(temat=lead["temat"] or temat, msgid1=lead["msgid1"] or mid, msgid_ost=mid)
-                licz[{1: "wyslane_m1", 2: "wyslane_fu1", 3: "wyslane_fu2"}[krok]] += 1
+            try:
+                for krok in (1, 2, 3):
+                    msg, temat, mid = zbuduj(lead, krok, n, sekw)
+                    kk.wyslij(k["login"], msg)
+                    lead.update(temat=lead["temat"] or temat, msgid1=lead["msgid1"] or mid, msgid_ost=mid)
+                    licz[{1: "wyslane_m1", 2: "wyslane_fu1", 3: "wyslane_fu2"}[krok]] += 1
+            except Exception as e:                  # jedno złe konto nie zatrzymuje testu pozostałych
+                kk.smtp.pop(k["login"], None)
+                kod = getattr(e, "smtp_code", "")
+                bledy.append(f"{n}: {type(e).__name__} {kod}".strip())
+                log("Test: błąd konta", n, "–", type(e).__name__, kod)
+    licz["test_bledy"] = len(bledy)
+    if bledy:
+        log("Test: konta z błędem (" + str(len(bledy)) + "): " + ", ".join(bledy))
+    return bledy
 
 
 def podsumowanie(db, tryb):
@@ -766,7 +795,7 @@ def podsumowanie(db, tryb):
 def wczytaj_konta():
     """KONTA_JSON bez haseł + jedno wspólne hasło z sekretu KONTA_HASLO; konto może mieć własne "haslo"."""
     konta = json.loads(os.environ.get("KONTA_JSON") or "[]")
-    wspolne = os.environ.get("KONTA_HASLO", "")
+    wspolne = os.environ.get("KONTA_HASLO", "").strip()     # bez spacji/nowej linii z wklejenia
     for k in konta:
         if not k.get("haslo") and wspolne:
             k["haslo"] = wspolne
@@ -802,10 +831,10 @@ def main(smtp_factory=None, imap_factory=None, sleep=time.sleep, now=None):
     db = baza(tryb, os.environ.get("PIERWSZY_START") == "tak")
     kk = Konta(konta, smtp_factory, imap_factory, ksiega=(tryb == "produkcja"))
     if tryb == "test":
-        tryb_test(konta, sekw, kk)
+        bledy = tryb_test(konta, sekw, kk)
         kk.zamknij()
         podsumowanie(db, tryb)
-        return 0
+        return 1 if bledy else 0
     if os.environ.get("WZNOW") == "tak":
         flaga(db, "stop", usun=True)
         db.commit()
