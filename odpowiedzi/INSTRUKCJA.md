@@ -56,7 +56,7 @@ wpisz przed nim `\` (np. `ab\"cd`). Zapisz (Ctrl+S).
 - `powiadom_email` – Twój adres (np. Gmail), na który mają przychodzić szkice, rozmowy i podsumowania. **Obowiązkowe.**
 - `imap_host` i `smtp_host` – adres serwera poczty (ten sam, który wpisuje się w programie pocztowym; w Hostido jest w panelu hostingu
   przy kontach e-mail, w domena.pl – w panelu poczty). **Obowiązkowe.** Porty zostaw 993 i 465, chyba że panel podaje inne.
-- `podpis` – podpis pod odpowiedziami (`\n` = nowa linia), np. `"Pozdrawiam\nMateusz Lech\ntel. 600 000 000"`.
+- `podpis` – podpis pod odpowiedziami (`\n` = nowa linia), domyślnie `"Pozdrawiam\nMateusz Lech\nStykCompany"` (możesz dopisać telefon: `"Pozdrawiam\nMateusz Lech\nStykCompany\ntel. …"`).
 - `rozmowy` – kiedy możesz rozmawiać: dni tygodnia (1 = poniedziałek … 5 = piątek), godziny `od`–`do`, długość rozmowy w minutach,
   `najwczesniej_za_godzin` (ile godzin od teraz najwcześniej), `dni_naprzod`.
 - `zajete` – Twoje zajęte okna, np. urlop: `[["2026-12-24 00:00", "2026-12-28 23:59"]]`.
@@ -64,8 +64,8 @@ wpisz przed nim `\` (np. `ab\"cd`). Zapisz (Ctrl+S).
 - `model` – zostaw puste (domyślny model z subskrypcji) albo wpisz `"opus"` / `"sonnet"`.
 Zapisz (Ctrl+S). Uwaga na przecinki i cudzysłowy – jeśli test (krok 4) zgłosi błąd w ustawieniach, sprawdź je.
 
-**c) `oferta.md`** – wpisz ceny, czas przygotowania demo, czas wykonania strony, hosting, płatność.
-Wszystko z `[DO UZUPEŁNIENIA]` Claude pomija, więc pytania o cenę zawsze trafią do Ciebie jako szkic. Zapisz.
+**c) `oferta.md`** – ceny i warunki są już wpisane ze stykcompany.pl (strona od 1 900 zł, 7 dni, demo w 2 dni, domena i hosting po stronie
+klienta, opieka od 100 zł/mies.). Zmieniasz tylko, gdy zmieni się cennik. Odpowiedzi z cenami i tak przychodzą do Ciebie jako szkic do OK. Zapisz.
 
 ## Krok 3. Zaloguj Claude Code (raz)
 

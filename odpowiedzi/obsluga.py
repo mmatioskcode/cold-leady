@@ -40,7 +40,7 @@ SCHEMAT = {
 }
 DOMYSLNE = {
     "powiadom_email": "",            # adres Mateusza (np. Gmail): szkice do zatwierdzenia, umówione rozmowy, sprawy do niego
-    "podpis": "Pozdrawiam\nMateusz Lech",
+    "podpis": "Pozdrawiam\nMateusz Lech\nStykCompany",
     "nadawca_nazwa": "Mateusz Lech",
     "model": "",                     # puste = domyślny model Claude Code z subskrypcji; można wpisać np. "opus" albo "sonnet"
     "claude_sciezka": "",            # puste = szukaj „claude” w PATH i w %USERPROFILE%\.local\bin
