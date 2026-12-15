@@ -550,3 +550,19 @@ def test_wspolne_haslo_z_konta_haslo(S, monkeypatch):
         S.w.main(now=lambda: dt.datetime(2026, 12, 14, 7, tzinfo=PL))
     monkeypatch.setenv("KONTA_HASLO", "wspolne")
     assert [k["haslo"] for k in S.w.wczytaj_konta()] == ["wspolne", "wlasne"]
+
+
+def test_tryb_test_zle_konto_nie_zatrzymuje_reszty(S, monkeypatch):
+    monkeypatch.setenv("TRYB", "test")
+    monkeypatch.setenv("TEST_ODBIORCA", "test@example.pl")
+    monkeypatch.setenv("KONTA_HASLO", "  wspolne\n")
+    assert S.w.wczytaj_konta()[0]["haslo"] == "x"           # własne hasło konta ma pierwszeństwo
+
+    def smtp(konto):
+        if konto == "kontakt@getstykcompany.pl":
+            raise smtplib.SMTPAuthenticationError(535, b"auth failed")
+        return S.smtp(konto)
+    assert S.run(PON, smtp=smtp) == 1                       # błąd jednego konta = przebieg czerwony
+    assert len(S.zb.maile) == 3                             # drugie konto i tak wysłało mail 1, FU1, FU2
+    monkeypatch.setenv("KONTA_JSON", json.dumps([{"login": "a@b.pl", "nadawcy": ["a@b.pl"]}]))
+    assert S.w.wczytaj_konta()[0]["haslo"] == "wspolne"     # spacje i enter z wklejonego sekretu obcięte
