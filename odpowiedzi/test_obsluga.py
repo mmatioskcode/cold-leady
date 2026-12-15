@@ -553,3 +553,12 @@ def test_sprawdzenie_html_i_slug():
     assert strony.sprawdz_html(dobra, "Hydraulika Nowak")
     assert strony.sprawdz_html("<html></html>", "")
     assert strony.slug("Usługi Łódź Sp. z o.o.").startswith("uslugi-lodz-sp-z-o-o-")
+
+
+def test_zasoby_zdalne_pobierane_lokalnie(tmp_path, monkeypatch):
+    import strony, io
+    (tmp_path / "index.html").write_text('<img src="https://cdn.higgsfield.ai/a/b/zdj.png?x=1"><link href="https://fonts.googleapis.com/css2?f=a">')
+    monkeypatch.setattr(strony.urllib.request, "urlopen", lambda url, timeout=0: io.BytesIO(b"PNG"))
+    strony.pobierz_zasoby(str(tmp_path))
+    h = (tmp_path / "index.html").read_text()
+    assert 'src="media/zdj.png"' in h and "fonts.googleapis.com" in h and (tmp_path / "media" / "zdj.png").read_bytes() == b"PNG"
