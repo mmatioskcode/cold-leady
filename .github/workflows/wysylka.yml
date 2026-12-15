@@ -152,7 +152,11 @@ jobs:
           SMTP_HOST: ${{ vars.SMTP_HOST }}
           IMAP_HOST: ${{ vars.IMAP_HOST }}
           NADAWCA_NAZWA: ${{ vars.NADAWCA_NAZWA || 'Mateusz Lech' }}
-        run: python wysylka/wysylka.py
+          DKIM_KLUCZ: ${{ secrets.DKIM_KLUCZ }}
+          DKIM_SELEKTOR: ${{ vars.DKIM_SELEKTOR || 'styk' }}
+        run: |
+          pip install --quiet dkimpy==1.1.8
+          python wysylka/wysylka.py
       - name: Zaszyfruj stan (tylko po udanym przebiegu produkcyjnym)
         id: zapis
         if: always()

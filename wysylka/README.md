@@ -13,6 +13,7 @@ Każdy wysłany mail ma kopię w folderze IMAP „Cold-wyslane” na koncie nada
 ## Ustawienia (Settings → Secrets and variables → Actions) – wpisuje Mateusz
 Sekrety:
 - `KONTA_HASLO` – jedno hasło wspólne dla wszystkich skrzynek (wpisuje tylko Mateusz)
+- `DKIM_KLUCZ` – prywatny klucz RSA (PEM) do własnego podpisu DKIM; rekord TXT `styk._domainkey.<domena>` (selektor w zmiennej `DKIM_SELEKTOR`, domyślnie `styk`) jest w DNS wszystkich 42 domen. Bez sekretu maile idą bez podpisu.
 - `KONTA_JSON` – lista skrzynek nadawców BEZ haseł (42 konta kontakt@<domena> w dhostingu), np.
   `[{"login":"kontakt@getstykcompany.pl","nadawcy":["kontakt@getstykcompany.pl"]}, …]`
   Konto może mieć własne `"haslo"` (wtedy ma pierwszeństwo przed `KONTA_HASLO`) oraz własne `smtp_host`/`imap_host`

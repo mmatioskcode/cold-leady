@@ -236,7 +236,8 @@ def test_przepustowosc_1470_dziennie(S, monkeypatch):
     class Szybki:
         n = Counter()
 
-        def send_message(self, m):
+        def sendmail(self, od, do, raw):
+            m = email.message_from_bytes(raw)
             Szybki.n[email.utils.parsedate_to_datetime(m["Date"]).date()] += 1
 
         def quit(self):
@@ -597,3 +598,26 @@ def test_tryb_test_wybrane_domeny_i_jeden_krok(S, monkeypatch):
     monkeypatch.setenv("TEST_KROKI", "1")
     assert S.run(PON) == 0
     assert sorted(m["from"].addresses[0].domain for m in S.zb.maile) == ["gostykcompany.pl", "trystykcompany.pl"]
+
+
+def test_podpis_dkim_wlasnym_kluczem(S, monkeypatch):
+    dkim = pytest.importorskip("dkim")
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.hazmat.primitives import serialization
+    import base64
+    k = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = k.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL,
+                          serialization.NoEncryption()).decode()
+    pub = base64.b64encode(k.public_key().public_bytes(serialization.Encoding.DER,
+                                                       serialization.PublicFormat.SubjectPublicKeyInfo)).decode()
+    monkeypatch.setenv("DKIM_KLUCZ", pem.replace("\n", "\\n"))        # wklejony jako jedna linia
+    monkeypatch.setenv("TRYB", "test")
+    monkeypatch.setenv("TEST_ODBIORCA", "test@example.pl")
+    monkeypatch.setenv("TEST_DOMENY", "gostykcompany.pl")
+    assert S.run(PON) == 0
+    assert len(S.zb.maile) == 3
+    for m in S.zb.maile:
+        raw = m.as_bytes()
+        assert b"d=gostykcompany.pl" in raw and b"s=styk" in raw
+        assert dkim.verify(raw, dnsfunc=lambda name, timeout=5: ("v=DKIM1; k=rsa; p=" + pub).encode()
+                           if name == b"styk._domainkey.gostykcompany.pl." else None)
