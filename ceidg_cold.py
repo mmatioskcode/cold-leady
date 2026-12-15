@@ -67,7 +67,12 @@ FREE = {"gmail.com", "wp.pl", "o2.pl", "interia.pl", "onet.pl", "op.pl", "poczta
 PKD = [("komis samochodowy", "4511Z"), ("detailing / oklejanie", "4520Z"), ("kuchnie na wymiar", "3102Z"),
        ("meble na wymiar", "3109Z"), ("remonty i wykończenia", "4333Z"), ("remonty i wykończenia", "4334Z"),
        ("remonty i wykończenia", "4339Z"), ("ogrody", "8130Z"), ("sale weselne", "5621Z"), ("salony meblowe", "4759A"),
-       ("medycyna estetyczna", "8622Z"), ("kliniki stomatologiczne", "8623Z"), ("schody", "1623Z"), ("suknie ślubne", "4771Z")]
+       ("medycyna estetyczna", "8622Z"), ("kliniki stomatologiczne", "8623Z"), ("schody", "1623Z"), ("suknie ślubne", "4771Z"),
+       ("deweloperzy", "4110Z"), ("fotowoltaika", "4321Z"), ("przedszkola", "8510Z")]
+# PKD szersze niż branża: lead tylko, gdy nazwa firmy pasuje (4321Z to wszyscy elektrycy, a sekwencja mówi o fotowoltaice)
+WYMAGA_NAZWY = {"fotowoltaika": re.compile(r"fotowolt|solar|\bpv\b|\boze\b|pomp\w* ciep|energi|słoneczn|slonecz|ekoenerg|green", re.I)}
+# 4520Z dzielimy po nazwie: oklejanie/folie PPF dostają własną sekwencję, reszta to detailing
+OKLEJANIE = re.compile(r"oklej|foli|wrap|\bppf\b|przyciemn", re.I)
 EMAIL_RE = re.compile(r"[^@\s,;]+@[^@\s,;]+\.[a-z]{2,}")
 
 
@@ -452,6 +457,10 @@ def dzien():
                 licz["wpisy"] += 1
                 if not r["email"]:
                     continue
+                if branza in WYMAGA_NAZWY and not WYMAGA_NAZWY[branza].search(r["nazwa_firmy"]):
+                    licz["poza_branza_nazwa"] = licz.get("poza_branza_nazwa", 0) + 1; continue
+                if kod == "4520Z" and OKLEJANIE.search(r["nazwa_firmy"]):
+                    r["branza"] = "oklejanie / ppf"
                 licz["z_mailem"] += 1
                 if skrot(r["email"]) in maile:
                     licz["duplikat_maila"] += 1; continue
