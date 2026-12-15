@@ -12,15 +12,15 @@ Każdy wysłany mail ma kopię w folderze IMAP „Cold-wyslane” na koncie nada
 
 ## Ustawienia (Settings → Secrets and variables → Actions) – wpisuje Mateusz
 Sekrety:
-- `KONTA_JSON` – skrzynki nadawców (domena.pl + hosting Hostido: jedna skrzynka na domenę, 42 konta), np.
-  `[{"login":"kontakt@getstykcompany.pl","haslo":"…","nadawcy":["kontakt@getstykcompany.pl"]},
-    {"login":"kontakt@trystykcompany.pl","haslo":"…","nadawcy":["kontakt@trystykcompany.pl"],"smtp_host":"…","imap_host":"…"}]`
-  `smtp_host`/`imap_host` (oraz `smtp_port`/`imap_port`, domyślnie 465/993 SSL) wpisz tylko przy kontach na innym serwerze
-  niż domyślny, np. na darmowej poczcie domena.pl. Nazwy serwerów są w panelu Hostido / domena.pl (konfiguracja programu pocztowego).
+- `KONTA_HASLO` – jedno hasło wspólne dla wszystkich skrzynek (wpisuje tylko Mateusz)
+- `KONTA_JSON` – lista skrzynek nadawców BEZ haseł (42 konta kontakt@<domena> w dhostingu), np.
+  `[{"login":"kontakt@getstykcompany.pl","nadawcy":["kontakt@getstykcompany.pl"]}, …]`
+  Konto może mieć własne `"haslo"` (wtedy ma pierwszeństwo przed `KONTA_HASLO`) oraz własne `smtp_host`/`imap_host`
+  (i `smtp_port`/`imap_port`, domyślnie 465/993 SSL), jeśli jest na innym serwerze niż domyślny.
 - `TEST_ODBIORCA` – Twój adres do testu (np. Gmail)
 - `LEADY_HASLO` – już jest
 Zmienne:
-- `SMTP_HOST`, `IMAP_HOST` – domyślny serwer poczty dla kont bez własnego `smtp_host`/`imap_host` (bez nich skrypt się zatrzyma)
+- `SMTP_HOST`, `IMAP_HOST` – domyślny serwer poczty (dhosting: `smtp.dpoczta.pl`, `imap.dpoczta.pl`) dla kont bez własnego `smtp_host`/`imap_host` (bez nich skrypt się zatrzyma)
 - `STOPKA` – opcjonalna (decyzja 14.12: domyślnie brak stopki); jeśli ustawiona, `\n` = nowa linia, bez nawiasów [ ]
 - `WYSYLKA_WLACZONA` = `tak` dopiero po opinii prawnika
 - `TRYB_HARMONOGRAM` = `produkcja`, gdy harmonogram ma wysyłać (domyślnie sucho)

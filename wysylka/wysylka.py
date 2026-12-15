@@ -11,7 +11,7 @@ Działa w GitHub Actions (workflow „Wysyłka”), co 30 min w oknie pon–pt. 
 
 Tryby (TRYB): sucho = liczy na kopii stanu w pamięci, nic nie wysyła, nic nie zapisuje; test = po 3 maile z każdego aliasu na TEST_ODBIORCA,
 bez zapisu stanu; produkcja = prawdziwa wysyłka, tylko gdy WYSYLKA_WLACZONA=tak (inaczej działa jak sucho); stopka STOPKA opcjonalna, ale bez znaczników [..].
-Repo jest publiczne: log i podsumowanie zawierają tylko liczby. Hasła tylko z sekretu KONTA_JSON, nigdy nie są wypisywane.
+Repo jest publiczne: log i podsumowanie zawierają tylko liczby. Hasła tylko z sekretów KONTA_HASLO/KONTA_JSON, nigdy nie są wypisywane.
 """
 import csv, datetime as dt, email.utils, glob, imaplib, json, os, random, re, smtplib, sqlite3, ssl, sys, time
 from email.header import decode_header, make_header
@@ -763,6 +763,16 @@ def podsumowanie(db, tryb):
             f.write("## Wysyłka\n```\n" + txt + "\n```\n")
 
 
+def wczytaj_konta():
+    """KONTA_JSON bez haseł + jedno wspólne hasło z sekretu KONTA_HASLO; konto może mieć własne "haslo"."""
+    konta = json.loads(os.environ.get("KONTA_JSON") or "[]")
+    wspolne = os.environ.get("KONTA_HASLO", "")
+    for k in konta:
+        if not k.get("haslo") and wspolne:
+            k["haslo"] = wspolne
+    return konta
+
+
 def main(smtp_factory=None, imap_factory=None, sleep=time.sleep, now=None):
     if now:
         _zegar[0] = now
@@ -771,7 +781,7 @@ def main(smtp_factory=None, imap_factory=None, sleep=time.sleep, now=None):
     tryb = os.environ.get("TRYB", "sucho")
     if tryb not in ("sucho", "test", "produkcja"):
         sys.exit("Nieznany TRYB")
-    konta = json.loads(os.environ.get("KONTA_JSON") or "[]")
+    konta = wczytaj_konta()
     if any(zakazana(a) for k in konta for a in [k.get("login")] + list(k.get("nadawcy") or [])):
         sys.exit("KONTA_JSON zawiera konto albo alias w domenie stykcompany.pl – z tej domeny nie wysyłamy cold maili. Usuń je z sekretu.")
     if not (smtp_factory and imap_factory):
@@ -785,6 +795,8 @@ def main(smtp_factory=None, imap_factory=None, sleep=time.sleep, now=None):
     if tryb in ("produkcja", "test"):
         if not konta:
             sys.exit("Brak sekretu KONTA_JSON")
+        if any(not k.get("haslo") for k in konta):
+            sys.exit("Brak hasła: ustaw sekret KONTA_HASLO albo pole haslo w KONTA_JSON")
         if "[" in stopka() or "UZUPEŁNI" in stopka().upper():          # stopka opcjonalna (decyzja Mateusza 14.12), ale bez placeholderów
             sys.exit("Stopka z niewypełnionym polem [..] – nie wysyłam")
     db = baza(tryb, os.environ.get("PIERWSZY_START") == "tak")

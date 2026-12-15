@@ -536,3 +536,17 @@ def test_serwer_per_konto_i_brak_serwera(S, monkeypatch):
             kk._smtp(k["login"])
     assert hosty == [("imap", "imap.hostido.test", 993), ("imap", "imap.domena.test", 993),
                      ("smtp", "smtp.hostido.test", 465), ("smtp", "smtp.domena.test", 587)]
+
+
+def test_wspolne_haslo_z_konta_haslo(S, monkeypatch):
+    konta = [{"login": "kontakt@gostykcompany.pl", "nadawcy": ["kontakt@gostykcompany.pl"]},
+             {"login": "kontakt@trystykcompany.pl", "haslo": "wlasne", "nadawcy": ["kontakt@trystykcompany.pl"]}]
+    monkeypatch.setenv("KONTA_JSON", json.dumps(konta))
+    monkeypatch.delenv("KONTA_HASLO", raising=False)
+    monkeypatch.setenv("TRYB", "test")
+    monkeypatch.setattr(S.w, "SMTP_HOST", "smtp.dpoczta.test")
+    monkeypatch.setattr(S.w, "IMAP_HOST", "imap.dpoczta.test")
+    with pytest.raises(SystemExit, match="KONTA_HASLO"):
+        S.w.main(now=lambda: dt.datetime(2026, 12, 14, 7, tzinfo=PL))
+    monkeypatch.setenv("KONTA_HASLO", "wspolne")
+    assert [k["haslo"] for k in S.w.wczytaj_konta()] == ["wspolne", "wlasne"]
