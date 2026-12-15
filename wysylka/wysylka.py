@@ -797,6 +797,7 @@ def wysylaj(db, konta, sekw, kk, dzis, zle, tryb, sleep=time.sleep):
             zostalo_s = (deadline - teraz()).total_seconds()
             odstep = max(ODSTEP[0], min(ODSTEP[1], zostalo_s / (len(zadania) - i)))
             sleep(odstep * random.uniform(0.7, 1.0))
+    return len(wszystkie) - len(zadania)          # zostało na kolejne przebiegi dziś
 
 
 def tryb_test(konta, sekw, kk):
@@ -901,7 +902,9 @@ def main(smtp_factory=None, imap_factory=None, sleep=time.sleep, now=None):
     elif not dzien_wysylki(db, konta, t.date()) or not (OKNO[0] <= t.hour < OKNO[1]):
         log("Poza oknem wysyłki – tylko import i skrzynki")
     else:
-        wysylaj(db, konta, sekw, kk, t.date(), zle, tryb, sleep=sleep)
+        reszta = wysylaj(db, konta, sekw, kk, t.date(), zle, tryb, sleep=sleep)
+        if tryb == "produkcja" and reszta:
+            open(os.path.join(STAN, "DALEJ"), "w").close()        # workflow od razu kolejkuje następny przebieg
     kk.zamknij()
     podsumowanie(db, tryb)
     if tryb == "produkcja":
