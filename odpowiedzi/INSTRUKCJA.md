@@ -1,4 +1,4 @@
-> **NIEAKTUALNE od 16.12.2026:** obsługa działa w GitHub Actions (README.md). Nic nie instaluj na Windowsie.
+> **Aktualna instalacja (15.12.2026):** jedna linijka z README.md; hasło wklejasz raz, reszta (Python, Node, skill, harmonogram) sama.
 
 # Obsługa odpowiedzi na Windowsie – instrukcja krok po kroku
 

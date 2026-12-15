@@ -1,8 +1,8 @@
-# Instalator obsługi odpowiedzi Styk Company (Windows 10/11, bez uprawnień administratora).
+# Instalator obsługi klientów StykCompany (Windows 10/11, bez uprawnień administratora). Wszystko działa przez Twoją subskrypcję Claude.
 # Uruchomienie (PowerShell):  irm https://raw.githubusercontent.com/mmatioskcode/cold-leady/main/odpowiedzi/instaluj.ps1 | iex
-# Ponowne uruchomienie = aktualizacja programu. Twoje pliki (konta.json, ustawienia.json, oferta.md, stan) zostają.
+# Ponowne uruchomienie = aktualizacja programu. Twoje pliki (hasło, ustawienia.json, oferta.md, demo\prompt.md, demo\wzory, stan) zostają.
 $ErrorActionPreference = "Stop"
-$Zrodlo = if ($env:STYK_ZRODLO) { $env:STYK_ZRODLO } else { "https://raw.githubusercontent.com/mmatioskcode/cold-leady/main/odpowiedzi" }
+$Repo = if ($env:STYK_REPO) { $env:STYK_REPO } else { "https://codeload.github.com/mmatioskcode/cold-leady/zip/refs/heads/main" }
 $Dom = Join-Path $env:USERPROFILE "StykPoczta"
 $Prog = Join-Path $Dom "program"
 $Tajne = Join-Path $env:USERPROFILE ".styk"
@@ -24,23 +24,24 @@ function ZnajdzPythonw {
   if ($p) { return $p.FullName }
   return $null
 }
+function Winget($id) {
+  if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { throw "Brak programu winget (Microsoft Store: 'Instalator aplikacji'). Zainstaluj go i uruchom instalator ponownie." }
+  winget install -e --id $id --scope user --accept-source-agreements --accept-package-agreements --silent
+  OdswiezPath
+}
 
-Krok "1/6 Python"
+Krok "1/8 Python"
 $pyw = ZnajdzPythonw
 if (-not $pyw) {
-  if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-    throw "Brak programu winget. Zainstaluj Pythona ręcznie z https://www.python.org/downloads/ (zaznacz 'Add python.exe to PATH') i uruchom instalator ponownie."
-  }
   Write-Host "Instaluję Python 3.12 (winget)..."
-  winget install -e --id Python.Python.3.12 --scope user --accept-source-agreements --accept-package-agreements
-  OdswiezPath
+  Winget "Python.Python.3.12"
   $pyw = ZnajdzPythonw
 }
 if (-not $pyw) { throw "Nie znalazłem Pythona. Zainstaluj go z python.org (zaznacz 'Add python.exe to PATH') i uruchom instalator ponownie." }
 $py = Join-Path (Split-Path $pyw) "python.exe"
 Write-Host "Python: $py"
 
-Krok "2/6 Claude Code"
+Krok "2/8 Claude Code"
 $binClaude = Join-Path $env:USERPROFILE ".local\bin"
 $claude = Join-Path $binClaude "claude.exe"
 if (-not (Test-Path $claude) -and -not (Get-Command claude -ErrorAction SilentlyContinue)) {
@@ -57,31 +58,75 @@ if (-not (Test-Path $claude)) { $c = Get-Command claude -ErrorAction SilentlyCon
 if (-not (Test-Path $claude)) { throw "Nie znalazłem Claude Code po instalacji. Zobacz https://code.claude.com/docs/en/troubleshoot-install" }
 Write-Host "Claude Code: $claude"
 
-Krok "3/6 Pliki programu -> $Prog"
-New-Item -ItemType Directory -Force -Path $Prog, $Tajne | Out-Null
-foreach ($f in @("obsluga.py", "prompt.md", "szablony.md", "StykPoczta-zadanie.xml")) {
-  Invoke-WebRequest -UseBasicParsing -Uri "$Zrodlo/$f" -OutFile (Join-Path $Prog $f)
+Krok "3/8 Node.js (publikacja dem na Cloudflare Pages)"
+if (-not (Get-Command npx -ErrorAction SilentlyContinue)) {
+  Write-Host "Instaluję Node.js LTS (winget)..."
+  Winget "OpenJS.NodeJS.LTS"
+  if (-not (Get-Command npx -ErrorAction SilentlyContinue)) {
+    $n = Get-ChildItem "$env:LOCALAPPDATA\Programs\nodejs", "$env:ProgramFiles\nodejs" -Filter npx.cmd -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($n) { $env:Path += ";" + $n.DirectoryName; [Environment]::SetEnvironmentVariable("Path", ([Environment]::GetEnvironmentVariable("Path", "User").TrimEnd(";") + ";" + $n.DirectoryName), "User") }
+  }
 }
+if (-not (Get-Command npx -ErrorAction SilentlyContinue)) { throw "Nie znalazłem Node.js po instalacji – uruchom instalator ponownie w nowym oknie PowerShell." }
+
+Krok "4/8 Pliki programu -> $Prog"
+New-Item -ItemType Directory -Force -Path $Prog, $Tajne, (Join-Path $Dom "demo\wzory") | Out-Null
+$zip = Join-Path $env:TEMP "styk-repo.zip"; $tmp = Join-Path $env:TEMP "styk-repo"
+Invoke-WebRequest -UseBasicParsing -Uri $Repo -OutFile $zip
+if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
+Expand-Archive -Path $zip -DestinationPath $tmp -Force
+$src = Join-Path (Get-ChildItem $tmp | Select-Object -First 1).FullName "odpowiedzi"
+Copy-Item -Path (Join-Path $src "*") -Destination $Prog -Recurse -Force
 foreach ($para in @(@("oferta.md", "oferta.md"), @("ustawienia.przyklad.json", "ustawienia.json"))) {
   $cel = Join-Path $Dom $para[1]
-  if (-not (Test-Path $cel)) { Invoke-WebRequest -UseBasicParsing -Uri "$Zrodlo/$($para[0])" -OutFile $cel; Write-Host "Utworzono $cel" }
-  else { Write-Host "Zostawiam Twój plik $cel" }
+  if (-not (Test-Path $cel)) { Copy-Item (Join-Path $src $para[0]) $cel; Write-Host "Utworzono $cel" } else { Write-Host "Zostawiam Twój plik $cel" }
 }
+# Twój prompt i wzory stron: z repo (odpowiedzi\demo) tylko, jeśli nie masz własnych w StykPoczta\demo
+$demoSrc = Join-Path $src "demo"
+if (Test-Path (Join-Path $demoSrc "prompt.md")) {
+  $cel = Join-Path $Dom "demo\prompt.md"; if (-not (Test-Path $cel)) { Copy-Item (Join-Path $demoSrc "prompt.md") $cel }
+}
+if (Test-Path (Join-Path $demoSrc "wzory")) {
+  Get-ChildItem (Join-Path $demoSrc "wzory") | ForEach-Object {
+    $cel = Join-Path $Dom "demo\wzory\$($_.Name)"; if (-not (Test-Path $cel)) { Copy-Item $_.FullName $cel -Recurse }
+  }
+}
+Remove-Item -Recurse -Force $tmp, $zip
 
-Krok "4/6 Plik z hasłami (tylko na tym komputerze)"
+Krok "5/8 Hasło do skrzynek (wklejasz RAZ, potem wpisuje się samo)"
 $konta = Join-Path $Tajne "konta.json"
 if (-not (Test-Path $konta)) {
-  Invoke-WebRequest -UseBasicParsing -Uri "$Zrodlo/konta.przyklad.json" -OutFile $konta
-  Write-Host "Utworzono $konta – wpisz w nim loginy i hasła skrzynek pocztowych (ten sam tekst co sekret KONTA_JSON w GitHubie)."
-}
-# dostęp do folderu z hasłami tylko dla Twojego konta Windows
+  $sec = Read-Host -AsSecureString "Wklej hasło do skrzynek kontakt@ (to samo dla wszystkich 42) i naciśnij Enter"
+  $env:STYK_HASLO = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
+  & $py -c "import json,os,sys; k=json.load(open(sys.argv[1],encoding='utf-8')); [a.__setitem__('haslo',os.environ['STYK_HASLO'].strip()) for a in k]; json.dump(k,open(sys.argv[2],'w',encoding='utf-8'),indent=1)" (Join-Path $Prog "konta-adresy.json") $konta
+  Remove-Item Env:STYK_HASLO
+  Write-Host "Zapisano $konta (tylko na tym komputerze)."
+} else { Write-Host "Hasło już zapisane ($konta)." }
 icacls $Tajne /inheritance:r /grant:r "$($env:USERNAME):(OI)(CI)F" | Out-Null
 
-Krok "5/6 Zadanie w Harmonogramie (8:00, 11:00, 14:00, 17:00, 20:00)"
+Krok "6/8 Skill frontend-design i logowanie Claude"
+& $claude plugin marketplace add anthropics/claude-plugins-official 2>$null | Out-Null
+& $claude plugin install frontend-design@claude-plugins-official 2>$null | Out-Null
+$ok = $false
+try { $t = "Odpowiedz jednym slowem: OK" | & $claude -p --max-turns 1 2>$null; $ok = ($LASTEXITCODE -eq 0 -and "$t" -match "OK") } catch {}
+if (-not $ok) {
+  Write-Host "Claude Code nie jest zalogowany. Otwieram okno: zaloguj się kontem z subskrypcją, potem wpisz /exit." -ForegroundColor Yellow
+  Start-Process -Wait $claude
+}
+
+Krok "7/8 Cloudflare Pages (hosting dem, darmowy)"
+$cfOk = $false
+try { npx --yes wrangler@3 whoami 2>$null | Out-String | ForEach-Object { if ($_ -match "associated with the email") { $cfOk = $true } } } catch {}
+if (-not $cfOk) {
+  Write-Host "Za chwilę otworzy się przeglądarka: zaloguj się do Cloudflare (albo załóż darmowe konto) i kliknij Allow." -ForegroundColor Yellow
+  npx --yes wrangler@3 login
+}
+npx --yes wrangler@3 pages project create styk-demo --production-branch main 2>$null | Out-Null
+
+Krok "8/8 Harmonogram (co 15 min, 7:00–22:00) i test"
 $xml = Get-Content (Join-Path $Prog "StykPoczta-zadanie.xml") -Raw -Encoding UTF8
 $esc = { param($s) [Security.SecurityElement]::Escape($s) }
 $xml = $xml.Replace("__PYTHONW__", (& $esc $pyw)).Replace("__FOLDER__", (& $esc $Prog)).Replace("__START__", (Get-Date -Format "yyyy-MM-dd"))
-$xml | Out-File -Encoding Unicode (Join-Path $Prog "StykPoczta-zadanie-gotowe.xml")
 Register-ScheduledTask -TaskName "StykPoczta" -Xml $xml -Force | Out-Null
 Write-Host "Zadanie 'StykPoczta' zarejestrowane."
 
@@ -101,11 +146,8 @@ foreach ($n in $skroty.Keys) {
   "@echo off`r`nchcp 65001 >nul`r`ncd /d `"%~dp0program`"`r`n$($skroty[$n])`r`npause`r`n" | Out-File -Encoding ascii (Join-Path $Dom $n)
 }
 
-Krok "6/6 Co dalej"
-Write-Host "a) Otwieram w Notatniku: konta.json (hasła skrzynek), ustawienia.json (Twój adres do powiadomień i serwer poczty) i oferta.md (ceny, terminy)."
-Write-Host "b) Zaloguj Claude Code: kliknij dwa razy LOGOWANIE.cmd w folderze $Dom (konto z subskrypcją), potem /exit."
-Write-Host "c) Sprawdź wszystko: kliknij dwa razy TEST.cmd w folderze $Dom"
+& $py (Join-Path $Prog "obsluga.py") test
+Write-Host ""
+Write-Host "GOTOWE. Komputer ma być włączony (może być zablokowany). Folder: $Dom" -ForegroundColor Green
+Write-Host "Twój prompt do stron: $Dom\demo\prompt.md, wzory stron: $Dom\demo\wzory\ (podfolder na wzór)."
 Start-Process explorer.exe $Dom
-Start-Process notepad.exe $konta
-Start-Process notepad.exe (Join-Path $Dom "ustawienia.json")
-Start-Process notepad.exe (Join-Path $Dom "oferta.md")
