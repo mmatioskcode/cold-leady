@@ -307,6 +307,26 @@ def wypisz(db, em, powod):
     db.execute("UPDATE leady SET status='wypisany', nastepny=NULL WHERE email=?", (em,))
 
 
+DKIM_NAGLOWKI = [b"From", b"To", b"Subject", b"Date", b"Message-ID", b"In-Reply-To", b"References",
+                 b"List-Unsubscribe", b"List-Unsubscribe-Post", b"MIME-Version", b"Content-Type"]
+
+
+def podpisz_dkim(raw, dom):
+    """Własny podpis DKIM (dhosting nie podpisuje). Klucz z sekretu DKIM_KLUCZ, rekord TXT <DKIM_SELEKTOR>._domainkey.<domena>.
+    Bez klucza mail idzie bez podpisu."""
+    klucz = os.environ.get("DKIM_KLUCZ", "").strip()
+    if not klucz:
+        return raw
+    import dkim                                   # dkimpy, instalowany w workflow tylko na potrzeby podpisu
+    if "\\n" in klucz and "\n" not in klucz:      # sekret wklejony jako jedna linia z \n
+        klucz = klucz.replace("\\n", "\n")
+    sel = os.environ.get("DKIM_SELEKTOR", "styk").encode()
+    obecne = {h.split(b":", 1)[0].strip().lower() for h in raw.split(b"\r\n\r\n", 1)[0].split(b"\r\n") if b":" in h}
+    nagl = [h for h in DKIM_NAGLOWKI if h.lower() in obecne]
+    podpis = dkim.sign(raw, sel, dom.encode(), klucz.encode(), canonicalize=(b"relaxed", b"relaxed"), include_headers=nagl)
+    return podpis + raw
+
+
 def polacz_smtp(host, port, nazwa):
     """465 = SSL od razu, inny port = STARTTLS. Gdy 465 nie mówi SSL (WRONG_VERSION_NUMBER), próba STARTTLS na 587."""
     if port == 465:
@@ -600,11 +620,14 @@ class Konta:
     def wyslij(self, konto, msg):
         if zakazana(konto) or zakazana(adres(msg["From"])):   # ostatni bezpiecznik przed każdym SMTP (produkcja i test)
             raise RuntimeError("nadawca w zakazanej domenie – nie wysyłam")
+        od = adres(msg["From"])
+        do = [a for _, a in email.utils.getaddresses(msg.get_all("To", []) + msg.get_all("Cc", []))]
+        raw = podpisz_dkim(msg.as_bytes(policy=policy.SMTP), domena(od))
         try:
-            self._smtp(konto).send_message(msg)
+            self._smtp(konto).sendmail(od, do, raw)
         except (smtplib.SMTPServerDisconnected, ConnectionError):
             self.smtp.pop(konto, None)          # połączenie wygasło między mailami: jedna ponowna próba
-            self._smtp(konto).send_message(msg)
+            self._smtp(konto).sendmail(od, do, raw)
 
     def zapisz_w_ksiedze(self, konto, msg, krok, sek):
         if not self.ksiega:
