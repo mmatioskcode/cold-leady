@@ -78,6 +78,15 @@ def minuty():
 # ---------------- CEIDG ----------------
 _ost = [0.0]
 st = {"ceidg": 0, "bledy_ceidg": 0, "in": 0, "out": 0, "claude": 0}
+PRZERWA_MINUT = float(os.environ.get("PRZERWA_MINUT", "30"))
+_ok = [time.time()]          # ostatnia poprawna odpowiedź JSON z CEIDG
+PRZERWA = [False]            # CEIDG ma przerwę serwisową dłużej niż PRZERWA_MINUT: kończymy przebieg, cron spróbuje później
+
+
+def przerwa_ceidg(tytul):
+    if "przerwa serwisowa" in (tytul or "").lower() and time.time() - _ok[0] > PRZERWA_MINUT * 60:
+        PRZERWA[0] = True
+    return PRZERWA[0]
 
 
 def ceidg(sciezka, params=None):
@@ -91,6 +100,8 @@ def ceidg(sciezka, params=None):
     req = urllib.request.Request(url, headers={"Accept": "application/json", "Authorization": "Bearer " + tok,
                                                "User-Agent": "styk-leady/1.0"})
     for proba in range(6):
+        if PRZERWA[0]:
+            return None
         czekaj = PAUZA - (time.time() - _ost[0])
         if czekaj > 0:
             time.sleep(czekaj)
@@ -102,7 +113,9 @@ def ceidg(sciezka, params=None):
                     print(f"CEIDG: pusta odpowiedź (HTTP {r.status})", flush=True)
                     return {}
                 try:
-                    return json.loads(body)
+                    wynik = json.loads(body)
+                    _ok[0] = time.time()
+                    return wynik
                 except ValueError:
                     st["bledy_ceidg"] += 1
                     txt = body.decode("utf-8", "ignore")
@@ -110,6 +123,9 @@ def ceidg(sciezka, params=None):
                     tekst = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", txt)))
                     print(f"CEIDG: odpowiedź nie-JSON (HTTP {r.status}, tytuł: {tyt.group(1).strip()[:80] if tyt else '-'}; "
                           f"treść: {tekst.strip()[:200]}), ponawiam za {60 + 30 * proba} s", flush=True)
+                    if przerwa_ceidg(tyt.group(1) if tyt else tekst[:100]):
+                        print(f"CEIDG: przerwa serwisowa trwa ponad {PRZERWA_MINUT:.0f} min, kończę przebieg", flush=True)
+                        return None
                     time.sleep(60 + 30 * proba)
         except urllib.error.HTTPError as e:
             _ost[0] = time.time(); st["ceidg"] += 1
@@ -422,6 +438,7 @@ def dzien():
         for branza, kod in list(aktywne):
             if len(leady) >= CEL: stop = "cel"; break
             if minuty() > MAKS_MINUT: stop = "czas"; break
+            if PRZERWA[0]: stop = "przerwa serwisowa CEIDG"; break
             if koszt() > LIMIT_USD: stop = "koszt"; break
             k = kursory.setdefault(kod, {"url": None, "strona": 1, "koniec": False})
             d = ceidg(k["url"]) if k["url"] else ceidg("/firmy", {"pkd": kod, "status": "AKTYWNY", "limit": NA_STRONE,
@@ -442,6 +459,7 @@ def dzien():
             for f in nowe:
                 fid = str(f.get("id"))
                 if minuty() > MAKS_MINUT: stop = "czas"; break
+                if PRZERWA[0]: stop = "przerwa serwisowa CEIDG"; break
                 if len(leady) >= CEL: stop = "cel"; break
                 det = ceidg(f.get("link") or f"/firma/{fid}")
                 if det is None:
