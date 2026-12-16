@@ -919,6 +919,8 @@ def main(smtp_factory=None, imap_factory=None, sleep=time.sleep, now=None):
         kod = 2
     elif not dzien_wysylki(db, konta, t.date()) or not (OKNO[0] <= t.hour < OKNO[1]):
         log("Poza oknem wysyłki – tylko import i skrzynki")
+        if tryb == "produkcja" and dzien_wysylki(db, konta, t.date()) and t.hour < OKNO[0]:
+            open(os.path.join(STAN, "DALEJ"), "w").close()        # przed oknem: workflow poczeka do jego początku i odpali wysyłkę
     else:
         reszta = wysylaj(db, konta, sekw, kk, t.date(), zle, tryb, sleep=sleep)
         if tryb == "produkcja" and reszta:
