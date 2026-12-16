@@ -58,7 +58,7 @@ concurrency:
 jobs:
   wysylka:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120   # przebieg przed 8:00 czeka na okno wysyłki
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -201,6 +201,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           hm=$(TZ=Europe/Warsaw date +%H%M)
+          if [ "$hm" -lt 0800 ]; then
+            # przebieg przed oknem (cron 7:07/7:37): czekamy do 8:00 i odpalamy wysyłkę, bo kolejne starty z crona bywają gubione
+            s=$(( $(TZ=Europe/Warsaw date -d 08:00:30 +%s) - $(date +%s) ))
+            echo "Przed oknem ($hm) – czekam ${s}s do 8:00"; [ "$s" -gt 0 ] && sleep "$s"; hm=0800
+          fi
           if [ "$hm" -ge 0730 ] && [ "$hm" -lt 1530 ]; then
             gh api -X POST "repos/${{ github.repository }}/actions/workflows/wysylka.yml/dispatches" \
               -f ref="${{ github.event.repository.default_branch }}" -f "inputs[tryb]=produkcja"
