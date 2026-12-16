@@ -92,13 +92,31 @@ _ost = [0.0]
 st = {"ceidg": 0, "bledy_ceidg": 0, "in": 0, "out": 0, "claude": 0}
 PRZERWA_MINUT = float(os.environ.get("PRZERWA_MINUT", "30"))
 _ok = [time.time()]          # ostatnia poprawna odpowiedź JSON z CEIDG
-PRZERWA = [False]            # CEIDG ma przerwę serwisową dłużej niż PRZERWA_MINUT: kończymy przebieg, cron spróbuje później
+PRZERWA = [False]            # przerwa serwisowa CEIDG trwała do końca czasu przebiegu: kończymy, następny przebieg odpala się sam
 
 
 def przerwa_ceidg(tytul):
-    if "przerwa serwisowa" in (tytul or "").lower() and time.time() - _ok[0] > PRZERWA_MINUT * 60:
-        PRZERWA[0] = True
-    return PRZERWA[0]
+    return "przerwa serwisowa" in (tytul or "").lower() and time.time() - _ok[0] > PRZERWA_MINUT * 60
+
+
+def czekaj_na_ceidg(req):
+    """Przerwa serwisowa: co 10 min jedno zapytanie, aż CEIDG wróci albo skończy się czas przebiegu.
+    Cron GitHuba w tym repo startuje rzadko (15–16.12: 1 start na 17 h), więc przebieg czeka sam, a nie liczy na cron."""
+    print("CEIDG: przerwa serwisowa, sprawdzam co 10 min", flush=True)
+    while minuty() < MAKS_MINUT - 10:
+        time.sleep(600)
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                _ost[0] = time.time(); st["ceidg"] += 1
+                wynik = json.loads(r.read() or b"{}")
+                _ok[0] = time.time()
+                print(f"CEIDG wrócił po przerwie ({minuty():.0f} min przebiegu)", flush=True)
+                return wynik
+        except Exception:
+            st["bledy_ceidg"] += 1
+    PRZERWA[0] = True
+    print("CEIDG: przerwa do końca czasu przebiegu, kończę (następny przebieg odpali się sam)", flush=True)
+    return None
 
 
 def ceidg(sciezka, params=None):
@@ -136,8 +154,7 @@ def ceidg(sciezka, params=None):
                     print(f"CEIDG: odpowiedź nie-JSON (HTTP {r.status}, tytuł: {tyt.group(1).strip()[:80] if tyt else '-'}; "
                           f"treść: {tekst.strip()[:200]}), ponawiam za {60 + 30 * proba} s", flush=True)
                     if przerwa_ceidg(tyt.group(1) if tyt else tekst[:100]):
-                        print(f"CEIDG: przerwa serwisowa trwa ponad {PRZERWA_MINUT:.0f} min, kończę przebieg", flush=True)
-                        return None
+                        return czekaj_na_ceidg(req)
                     time.sleep(60 + 30 * proba)
         except urllib.error.HTTPError as e:
             _ost[0] = time.time(); st["ceidg"] += 1
@@ -385,9 +402,13 @@ def dzien():
     partie = wczytaj_json("partie.json", {})
     p_id = next((p for p in kolejne_partie() if partie.get(p, 0) < CEL_DZIEN), None)
     if p_id is None:
-        print(f"Zapas pełny: {ZAPAS_PARTII} partie po {CEL_DZIEN} leadów, kończę bez pracy.")
-        ustaw_wyjscie(dalej="nie")
-        return
+        print(f"Zapas pełny: {ZAPAS_PARTII} partie po {CEL_DZIEN} leadów, czekam na nowy dzień roboczy.", flush=True)
+        while p_id is None and minuty() < MAKS_MINUT - 30:
+            time.sleep(1800)
+            p_id = next((p for p in kolejne_partie() if partie.get(p, 0) < CEL_DZIEN), None)
+        if p_id is None:
+            ustaw_wyjscie(dalej="tak")             # pętla przebiegów trwa bez crona
+            return
     juz = partie.get(p_id, 0)
     CEL = max(0, CEL_DZIEN - juz)
     stan_ca = wczytaj_json("catchall.json", {})
@@ -514,7 +535,8 @@ def dzien():
     json.dump(partie, open(os.path.join(STAN, "partie.json"), "w"), indent=1)
     # następny przebieg od razu (cron GitHuba gubi większość startów), o ile jest co robić i ten przebieg coś dał
     brakuje = any(partie.get(p, 0) < CEL_DZIEN for p in kolejne_partie())
-    ustaw_wyjscie(dalej="tak" if brakuje and leady and stop in ("czas", "cel") else "nie")
+    # przebieg zawsze odpala następny (cron GitHuba zawodzi), chyba że skończył się błędem, budżetem albo pulą PKD
+    ustaw_wyjscie(dalej="tak" if stop in ("czas", "cel", "przerwa serwisowa CEIDG") or not brakuje else "nie")
 
     for r in leady:
         r.update(firma=r["nazwa_firmy"], www="", sytuacja="brak_strony", zrodlo_adresu="CEIDG", data_pozyskania=DATA,
