@@ -913,6 +913,13 @@ def main(smtp_factory=None, imap_factory=None, sleep=time.sleep, now=None):
             uzgodnij_z_ksiega(db, konta, imap_factory, zle)
     stop = pilnuj_progow(db)
     t = teraz()
+    start = t.replace(hour=OKNO[0], minute=0, second=0, microsecond=0)
+    if tryb == "produkcja" and not stop and t < start and (start - t).total_seconds() <= 75 * 60 \
+            and dzien_wysylki(db, konta, t.date()):
+        # cron GitHuba często startuje tylko raz rano przed oknem (16.12: 7:07 i nic do 9:28) – czekamy do 8:00 zamiast kończyć
+        log(f"Przed oknem – czekam {int((start - t).total_seconds() // 60)} min do {OKNO[0]}:00")
+        sleep((start - t).total_seconds() + 5)
+        t = teraz()
     kod = 0
     if stop:
         log("STOP: wysyłka wstrzymana (odbicia ponad próg w 7 dniach) – wznowi się sama, gdy odsetek spadnie.")

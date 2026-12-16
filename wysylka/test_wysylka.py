@@ -324,7 +324,7 @@ def test_cofniety_stan_nie_wysyla_drugi_raz(S):
 
 def test_sucho_nie_rusza_stanu_ani_rampy(S, monkeypatch):
     zapisz_leady(S.wej, "4__d.csv", [{"email": f"firma{i}@example.pl", "firma": f"Firma {i}"} for i in range(30)])
-    S.run(PON, 7)
+    S.run(PON, 6)
     plik = os.path.join(S.stan, "wysylka.db")
     przed = open(plik, "rb").read()
     monkeypatch.setenv("TRYB", "sucho")
@@ -367,7 +367,7 @@ def test_awaria_imap_wstrzymuje_konto(S):
 def test_cofniety_stan_i_awaria_imap_bez_drugiego_maila_1(S):
     """Stan cofnięty (np. utracony przebieg) + niedostępna księga jednego konta: inne konto nie może wysłać tej firmie drugiego maila 1."""
     zapisz_leady(S.wej, "3__c.csv", [{"email": f"firma{i}@example.pl", "firma": f"Firma {i}"} for i in range(30)])
-    S.run(PON, 7)
+    S.run(PON, 6)
     kopia = os.path.join(os.path.dirname(S.stan), "kopia.db")
     shutil.copy(os.path.join(S.stan, "wysylka.db"), kopia)
     S.dzien(PON)
@@ -433,7 +433,7 @@ def test_wypis_przez_list_unsubscribe_nawet_oznaczony_jako_automatyczny(S):
 
 def test_stop_i_wznow(S, monkeypatch):
     zapisz_leady(S.wej, "7__g.csv", [{"email": f"firma{i}@example.pl", "firma": f"Firma {i}"} for i in range(30)])
-    S.run(PON, 7)
+    S.run(PON, 6)
     db = S.db()
     def historia(ile, odbic):
         db.execute("DELETE FROM wysylki WHERE nadawca='kontakt@zzz.pl'")
@@ -492,7 +492,7 @@ def test_foldery_z_list_dovecota(S):
 def test_dovecot_ksiega_spam_i_cofniety_stan(S):
     S.imap.dovecot = True
     zapisz_leady(S.wej, "10__dv.csv", [{"email": f"firma{i}@example.pl", "firma": f"Firma {i}"} for i in range(30)])
-    S.run(PON, 7)
+    S.run(PON, 6)
     kopia = os.path.join(os.path.dirname(S.stan), "kopia.db")
     shutil.copy(os.path.join(S.stan, "wysylka.db"), kopia)
     S.dzien(PON)
@@ -666,3 +666,11 @@ def test_ksiega_ponawia_po_zerwanym_imap(monkeypatch):
     kk = w.Konta([{"login": "kontakt@gostykcompany.pl", "haslo": "x", "nadawcy": []}])
     kk.zapisz_w_ksiedze("kontakt@gostykcompany.pl", None, 1, "s")
     assert zapisy == [1] and "kontakt@gostykcompany.pl" not in kk.wylaczone
+
+
+def test_przed_oknem_czeka_do_8(S):
+    zapisz_leady(S.wej, "8__g.csv", [{"email": f"r{i}@example.pl", "firma": f"Rano {i}"} for i in range(30)])
+    S.run(PON, 6, 0)                                   # 2 h przed oknem: nic nie czeka, nic nie wysyła
+    assert S.zb.maile == []
+    S.run(PON, 7, 10)                                  # 50 min przed oknem: czeka do 8:00 i wysyła
+    assert S.zb.maile
