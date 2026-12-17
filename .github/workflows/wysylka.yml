@@ -58,7 +58,7 @@ concurrency:
 jobs:
   wysylka:
     runs-on: ubuntu-latest
-    timeout-minutes: 120   # przebieg przed 8:00 czeka na okno wysyłki
+    timeout-minutes: 345   # przebieg może czekać do 5 h na następny start (pętla zamiast crona)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -195,20 +195,23 @@ jobs:
           path: stan-cache/
           retention-days: 30
       - name: Uruchom następny przebieg
-        # cron bywa gubiony: w oknie wysyłki udany przebieg produkcyjny od razu kolejkuje następny (concurrency: jeden naraz)
-        if: success() && steps.t.outputs.tryb == 'produkcja' && inputs.dokoncz != 'tak' && steps.zapis.outputs.zapisz == 'tak' && steps.zapis.outputs.dalej == 'tak'
+        # Cron GitHuba w tym repo prawie nie startuje (16–17.12: 0 startów rano), więc przebiegi produkcyjne tworzą pętlę:
+        # w oknie wysyłki, gdy jest co wysyłać, następny rusza od razu; w pozostałych przypadkach przebieg czeka
+        # (do 8:00, ale najwyżej 5 h) i dopiero wtedy odpala następny. Nocne przebiegi czytają skrzynki (odpowiedzi, odbicia).
+        if: success() && steps.t.outputs.tryb == 'produkcja' && inputs.dokoncz != 'tak' && steps.zapis.outputs.zapisz == 'tak'
         env:
           GH_TOKEN: ${{ github.token }}
+          DALEJ: ${{ steps.zapis.outputs.dalej }}
         run: |
           hm=$(TZ=Europe/Warsaw date +%H%M)
-          if [ "$hm" -lt 0800 ]; then
-            # przebieg przed oknem (cron 7:07/7:37): czekamy do 8:00 i odpalamy wysyłkę, bo kolejne starty z crona bywają gubione
-            s=$(( $(TZ=Europe/Warsaw date -d 08:00:30 +%s) - $(date +%s) ))
-            echo "Przed oknem ($hm) – czekam ${s}s do 8:00"; [ "$s" -gt 0 ] && sleep "$s"; hm=0800
-          fi
-          if [ "$hm" -ge 0730 ] && [ "$hm" -lt 1530 ]; then
-            gh api -X POST "repos/${{ github.repository }}/actions/workflows/wysylka.yml/dispatches" \
-              -f ref="${{ github.event.repository.default_branch }}" -f "inputs[tryb]=produkcja"
+          if [ "$DALEJ" = "tak" ] && [ "$hm" -ge 0800 ] && [ "$hm" -lt 1530 ]; then
+            s=0
           else
-            echo "Poza oknem wysyłki ($hm) – następny start z crona"
+            cel=$(TZ=Europe/Warsaw date -d "08:00:30" +%s)
+            [ "$cel" -le "$(date +%s)" ] && cel=$(TZ=Europe/Warsaw date -d "tomorrow 08:00:30" +%s)
+            s=$(( cel - $(date +%s) )); [ "$s" -gt 18000 ] && s=18000
           fi
+          echo "Następny przebieg za ${s}s (teraz $hm, dalej=${DALEJ:-nie})"
+          [ "$s" -gt 0 ] && sleep "$s"
+          gh api -X POST "repos/${{ github.repository }}/actions/workflows/wysylka.yml/dispatches" \
+            -f ref="${{ github.event.repository.default_branch }}" -f "inputs[tryb]=produkcja"
