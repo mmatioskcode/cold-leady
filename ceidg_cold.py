@@ -125,6 +125,7 @@ def ceidg(sciezka, params=None):
     if not tok:
         sys.exit("Brak sekretu CEIDG_TOKEN")
     url = sciezka if sciezka.startswith("http") else BASE + sciezka
+    url = urllib.parse.quote(url, safe=":/?&=%#+,;@!$'()*[]~")   # link „next” z CEIDG ma surowe „łódzkie” itp.
     if params:
         url += ("&" if "?" in url else "?") + urllib.parse.urlencode(params)
     req = urllib.request.Request(url, headers={"Accept": "application/json", "Authorization": "Bearer " + tok,
@@ -470,60 +471,64 @@ def dzien():
     przes = (int(RUN) if str(RUN).isdigit() else 0) % max(1, len(aktywne))   # każdy przebieg zaczyna gdzie indziej
     aktywne = aktywne[przes:] + aktywne[:przes]
     stop = ""
-    while aktywne and not stop:
-        for seg in list(aktywne):
-            branza, kod, woj = seg
-            if len(leady) >= CEL: stop = "cel"; break
-            if minuty() > MAKS_MINUT: stop = "czas"; break
-            if PRZERWA[0]: stop = "przerwa serwisowa CEIDG"; break
-            if koszt() > LIMIT_USD: stop = "koszt"; break
-            k = kursory.setdefault(f"{kod}/{woj}", {"url": None, "strona": 1, "koniec": False})
-            d = ceidg(k["url"]) if k["url"] else ceidg("/firmy", {"pkd": kod, "wojewodztwo": woj, "status": "AKTYWNY",
-                                                                  "limit": NA_STRONE, "page": k["strona"]})
-            if d is None:
-                continue                              # CEIDG nie odpowiedział, spróbujemy w następnym okrążeniu
-            firmy = lista(d)
-            nxt = nastepna(d)
-            k["strona"] += 1
-            k["url"] = nxt
-            if not firmy or (nxt is None and len(firmy) < NA_STRONE):
-                k["koniec"] = True
-                if seg in aktywne: aktywne.remove(seg)
-            nowe = [f for f in firmy if str(f.get("id") or "") and str(f.get("id")) not in widziane]
-            k["puste"] = 0 if nowe else k.get("puste", 0) + 1
-            if k["puste"] >= PUSTE_MAKS and seg in aktywne:   # same znane firmy: koniec albo stronicowanie nie działa
-                k["koniec"] = True; aktywne.remove(seg)
-            for f in nowe:
-                fid = str(f.get("id"))
+    try:
+        while aktywne and not stop:
+            for seg in list(aktywne):
+                branza, kod, woj = seg
+                if len(leady) >= CEL: stop = "cel"; break
                 if minuty() > MAKS_MINUT: stop = "czas"; break
                 if PRZERWA[0]: stop = "przerwa serwisowa CEIDG"; break
-                if len(leady) >= CEL: stop = "cel"; break
-                det = ceidg(f.get("link") or f"/firma/{fid}")
-                if det is None:
-                    continue
-                widziane.add(fid)
-                det1 = (lista(det) or [det])[0] if det else {}
-                r = wiersz(det1, branza, kod)
-                licz["wpisy"] += 1
-                if not r["email"]:
-                    continue
-                if branza in WYMAGA_NAZWY and not WYMAGA_NAZWY[branza].search(r["nazwa_firmy"]):
-                    licz["poza_branza_nazwa"] = licz.get("poza_branza_nazwa", 0) + 1; continue
-                if kod == "4520Z" and OKLEJANIE.search(r["nazwa_firmy"]):
-                    r["branza"] = "oklejanie / ppf"
-                licz["z_mailem"] += 1
-                if skrot(r["email"]) in maile:
-                    licz["duplikat_maila"] += 1; continue
-                bufor.append(r)
-                if len(bufor) >= 20:
-                    przetworz(bufor); bufor = []
-            print(f"{kod} {woj}: wpisów {licz['wpisy']}, z mailem {licz['z_mailem']}, leadów {licz['leady']}, "
-                  f"{minuty():.0f} min", flush=True)
-            if stop:
-                break
-            # zapis stanu po każdej stronie, żeby przerwany przebieg nie tracił pracy
-            zapisz_zbior("widziane.txt", widziane); zapisz_zbior("maile_sha.txt", maile)
-            json.dump(kursory, open(os.path.join(STAN, "kursory.json"), "w"), indent=1)
+                if koszt() > LIMIT_USD: stop = "koszt"; break
+                k = kursory.setdefault(f"{kod}/{woj}", {"url": None, "strona": 1, "koniec": False})
+                d = ceidg(k["url"]) if k["url"] else ceidg("/firmy", {"pkd": kod, "wojewodztwo": woj, "status": "AKTYWNY",
+                                                                      "limit": NA_STRONE, "page": k["strona"]})
+                if d is None:
+                    continue                              # CEIDG nie odpowiedział, spróbujemy w następnym okrążeniu
+                firmy = lista(d)
+                nxt = nastepna(d)
+                k["strona"] += 1
+                k["url"] = nxt
+                if not firmy or (nxt is None and len(firmy) < NA_STRONE):
+                    k["koniec"] = True
+                    if seg in aktywne: aktywne.remove(seg)
+                nowe = [f for f in firmy if str(f.get("id") or "") and str(f.get("id")) not in widziane]
+                k["puste"] = 0 if nowe else k.get("puste", 0) + 1
+                if k["puste"] >= PUSTE_MAKS and seg in aktywne:   # same znane firmy: koniec albo stronicowanie nie działa
+                    k["koniec"] = True; aktywne.remove(seg)
+                for f in nowe:
+                    fid = str(f.get("id"))
+                    if minuty() > MAKS_MINUT: stop = "czas"; break
+                    if PRZERWA[0]: stop = "przerwa serwisowa CEIDG"; break
+                    if len(leady) >= CEL: stop = "cel"; break
+                    det = ceidg(f.get("link") or f"/firma/{fid}")
+                    if det is None:
+                        continue
+                    widziane.add(fid)
+                    det1 = (lista(det) or [det])[0] if det else {}
+                    r = wiersz(det1, branza, kod)
+                    licz["wpisy"] += 1
+                    if not r["email"]:
+                        continue
+                    if branza in WYMAGA_NAZWY and not WYMAGA_NAZWY[branza].search(r["nazwa_firmy"]):
+                        licz["poza_branza_nazwa"] = licz.get("poza_branza_nazwa", 0) + 1; continue
+                    if kod == "4520Z" and OKLEJANIE.search(r["nazwa_firmy"]):
+                        r["branza"] = "oklejanie / ppf"
+                    licz["z_mailem"] += 1
+                    if skrot(r["email"]) in maile:
+                        licz["duplikat_maila"] += 1; continue
+                    bufor.append(r)
+                    if len(bufor) >= 20:
+                        przetworz(bufor); bufor = []
+                print(f"{kod} {woj}: wpisów {licz['wpisy']}, z mailem {licz['z_mailem']}, leadów {licz['leady']}, "
+                      f"{minuty():.0f} min", flush=True)
+                if stop:
+                    break
+                # zapis stanu po każdej stronie, żeby przerwany przebieg nie tracił pracy
+                zapisz_zbior("widziane.txt", widziane); zapisz_zbior("maile_sha.txt", maile)
+                json.dump(kursory, open(os.path.join(STAN, "kursory.json"), "w"), indent=1)
+    except Exception as e:                         # błąd w środku: zebrane leady i tak zapisujemy (stan już je oznaczył)
+        import traceback; traceback.print_exc()
+        stop = f"błąd {type(e).__name__}"
     if bufor:
         przetworz(bufor)
     zapisz_zbior("widziane.txt", widziane); zapisz_zbior("maile_sha.txt", maile)
@@ -536,7 +541,8 @@ def dzien():
     # następny przebieg od razu (cron GitHuba gubi większość startów), o ile jest co robić i ten przebieg coś dał
     brakuje = any(partie.get(p, 0) < CEL_DZIEN for p in kolejne_partie())
     # przebieg zawsze odpala następny (cron GitHuba zawodzi), chyba że skończył się błędem, budżetem albo pulą PKD
-    ustaw_wyjscie(dalej="tak" if stop in ("czas", "cel", "przerwa serwisowa CEIDG") or not brakuje else "nie")
+    ustaw_wyjscie(dalej="tak" if stop in ("czas", "cel", "przerwa serwisowa CEIDG") or not brakuje
+                  or (stop.startswith("błąd") and leady) else "nie")
 
     for r in leady:
         r.update(firma=r["nazwa_firmy"], www="", sytuacja="brak_strony", zrodlo_adresu="CEIDG", data_pozyskania=DATA,
