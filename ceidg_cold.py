@@ -10,7 +10,10 @@ liczba leadów w partii. Repo jest publiczne: log zawiera tylko liczby, a CSV z 
 Partia = dzień roboczy, dla którego zbieramy (kilka przebiegów składa się na jedną partię po CEL_DZIEN leadów).
 Zbieramy z zapasem ZAPAS_PARTII dni roboczych naprzód, a przebieg, który nie skończył zapasu, sam uruchamia następny.
 """
-import csv, datetime as dt, hashlib, json, os, re, socket, sys, time, urllib.error, urllib.parse, urllib.request
+import csv, datetime as dt, glob, hashlib, json, os, re, socket, sys, time, urllib.error, urllib.parse, urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import branze
 
 BASE = os.environ.get("CEIDG_BASE", "https://dane.biznes.gov.pl/api/ceidg/v3").rstrip("/")
 STAN = os.environ.get("STAN", "stan")
@@ -76,10 +79,10 @@ WOJ = ["dolnośląskie", "kujawsko-pomorskie", "lubelskie", "lubuskie", "łódzk
        "zachodniopomorskie"]
 SEGMENTY = [(b, kod, w) for w in WOJ for b, kod in PKD]   # okrążenie: wszystkie branże w województwie, potem następne
 PUSTE_MAKS = int(os.environ.get("PUSTE_MAKS", "8"))   # tyle stron z samymi znanymi firmami = koniec segmentu
-# PKD szersze niż branża: lead tylko, gdy nazwa firmy pasuje (4321Z to wszyscy elektrycy, a sekwencja mówi o fotowoltaice)
-WYMAGA_NAZWY = {"fotowoltaika": re.compile(r"fotowolt|solar|\bpv\b|\boze\b|pomp\w* ciep|energi|słoneczn|slonecz|ekoenerg|green", re.I)}
-# 4520Z dzielimy po nazwie: oklejanie/folie PPF dostają własną sekwencję, reszta to detailing
-OKLEJANIE = re.compile(r"oklej|foli|wrap|\bppf\b|przyciemn", re.I)
+# Branżę leada wyznacza PKD GŁÓWNY firmy i jej nazwa (branze.py), a nie kod, po którym CEIDG ją znalazł:
+# wyszukiwarka CEIDG zwraca firmy z danym kodem wśród dowolnych PKD, więc np. biuro rachunkowe z 5621Z „na zapas”
+# dostawało mail o sali weselnej (odmowy 19–20.12).
+KOREKTA_WEJSCIE = os.environ.get("KOREKTA_WEJSCIE", "sprawdz")   # odszyfrowane wcześniejsze partie do sprawdzenia po NIP
 EMAIL_RE = re.compile(r"[^@\s,;]+@[^@\s,;]+\.[a-z]{2,}")
 
 
@@ -229,7 +232,7 @@ def wiersz(det, branza, kod):
     return {"id": str(det.get("id") or ""), "nazwa_firmy": det.get("nazwa") or "", "miasto": szukaj(adr, ("miasto", "miejscowosc")),
             "wojewodztwo": szukaj(adr, ("wojewodztwo",)), "branza": branza, "pkd": kod, "email": m.group(0) if m else "",
             "www": www, "telefon": szukaj(det, ("telefon", "tel")), "imie": wl.get("imie") or "",
-            "nip": wl.get("nip") or det.get("nip") or ""}
+            "nip": wl.get("nip") or det.get("nip") or "", "pkd_glowny": branze.pkd_glowny(det)[0]}
 
 
 # ---------------- strona www ----------------
@@ -388,8 +391,77 @@ def sonda():
         det1 = (lista(det) or [det])[0] if det else {}
         print("SONDA klucze szczegółów:", list(det1.keys()))
         w = wiersz(det1, "test", "4511Z")
-        print("SONDA pola obecne:", {k: bool(w[k]) for k in ("email", "www", "telefon", "miasto")})
+        print("SONDA pola obecne:", {k: bool(w[k]) for k in ("email", "www", "telefon", "miasto", "pkd_glowny")})
+        print("SONDA PKD główny:", branze.pkd_glowny(det1)[0] or "BRAK")
     print("SONDA OK, zapytań:", st["ceidg"], "błędów:", st["bledy_ceidg"])
+
+
+def korekta(maks_minut):
+    """Sprawdza po NIP w CEIDG leady z wcześniejszych partii (zebrane, zanim branża szła z PKD głównego) i zapisuje
+    wynik/korekta_<run>.csv: email, branza (pusta = poza naszymi branżami, nie pisać), pkd_glowny.
+    Wysyłka stosuje korektę do kolejki i do tego czasu nie wysyła maili niesprawdzonym leadom."""
+    pliki = sorted(p for p in glob.glob(os.path.join(KOREKTA_WEJSCIE, "*.csv")) if "korekta_" not in os.path.basename(p))
+    if not pliki:
+        return {}
+    sprawdzone = wczytaj_zbior("sprawdzone_sha.txt")
+    do_spr = {}
+    for p in pliki:
+        with open(p, encoding="utf-8-sig", newline="") as f:
+            for r in csv.DictReader(f):
+                em = (r.get("email") or "").strip().lower()
+                if not em or (r.get("pkd_glowny") or "").strip() or skrot(em) in sprawdzone:
+                    continue                          # nowy format (branża już z PKD głównego) albo już sprawdzony
+                do_spr.setdefault(em, r)
+    lic = {"do_sprawdzenia": len(do_spr), "sprawdzone": 0, "zgodne": 0, "zmiana_branzy": 0, "odrzucone": 0,
+           "brak_w_ceidg": 0, "brak_nip": 0, "bez_pkd_glownego": 0}
+    if not do_spr:
+        return {}
+    print(f"Korekta: {len(do_spr)} leadów z wcześniejszych partii do sprawdzenia po NIP", flush=True)
+    os.makedirs(WYNIK, exist_ok=True)
+    wyniki, brak = [], []
+    for em, r in do_spr.items():
+        if minuty() > maks_minut or PRZERWA[0]:
+            break
+        nip = re.sub(r"\D", "", r.get("nip") or "")
+        if len(nip) != 10:
+            lic["brak_nip"] += 1; brak.append((em, r.get("branza") or "", "")); continue
+        d = ceidg("/firma", {"nip": nip})
+        if d is None:
+            continue                                  # CEIDG nie odpowiedział: spróbujemy w następnym przebiegu
+        wpisy = lista(d) or ([d] if isinstance(d, dict) and d.get("nazwa") else [])
+        wpis = next((w for w in wpisy if str(w.get("status") or "").upper() == "AKTYWNY"), wpisy[0] if wpisy else None)
+        lic["sprawdzone"] += 1
+        if not wpis:
+            lic["brak_w_ceidg"] += 1; brak.append((em, "", "")); continue
+        if wpis.get("link") and not wpis.get("pkdGlowny"):      # lista bez szczegółów: dociągamy wpis
+            det = ceidg(wpis["link"])
+            if det is None:
+                lic["sprawdzone"] -= 1; continue
+            wpis = (lista(det) or [det])[0] if det else wpis
+        kod_gl, nazwa_pkd = branze.pkd_glowny(wpis)
+        if not kod_gl:
+            lic["bez_pkd_glownego"] += 1; brak.append((em, "", "")); continue
+        b = branze.branza(wpis.get("nazwa") or r.get("firma") or "", kod_gl, nazwa_pkd) or ""
+        stara = (r.get("branza") or "").strip()
+        lic["zgodne" if b == stara else "zmiana_branzy" if b else "odrzucone"] += 1
+        wyniki.append((em, b, kod_gl))
+    # bezpiecznik: gdy CEIDG prawie nigdy nie zwraca PKD głównego (np. zmiana API), nie odrzucamy nikogo „w ciemno”
+    z_pkd = len(wyniki)
+    if z_pkd >= max(5, (z_pkd + len(brak)) // 2):
+        wyniki += brak
+    else:
+        print(f"Korekta: tylko {z_pkd} z {z_pkd + len(brak)} sprawdzonych ma PKD główny – nie odrzucam reszty", flush=True)
+    if wyniki:
+        with open(os.path.join(WYNIK, f"korekta_{RUN}.csv"), "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["email", "branza", "pkd_glowny"])
+            w.writerows(wyniki)
+        sprawdzone.update(skrot(em) for em, _, _ in wyniki)
+        zapisz_zbior("sprawdzone_sha.txt", sprawdzone)
+    lic["zapisane"] = len(wyniki)
+    lic["zostalo"] = len(do_spr) - len(wyniki)
+    print("Korekta:", json.dumps(lic, ensure_ascii=False), flush=True)
+    return lic
 
 
 def dzien():
@@ -400,6 +472,7 @@ def dzien():
     client = anthropic.Anthropic(api_key=key)
     widziane = wczytaj_zbior("widziane.txt")
     maile = wczytaj_zbior("maile_sha.txt")
+    kor = korekta(MAKS_MINUT - 5)                    # najpierw kolejka wysyłki: bez korekty stare leady czekają
     partie = wczytaj_json("partie.json", {})
     p_id = next((p for p in kolejne_partie() if partie.get(p, 0) < CEL_DZIEN), None)
     if p_id is None:
@@ -421,7 +494,7 @@ def dzien():
     plik = os.path.join(WYNIK, f"leady_{p_id}_{RUN}.csv")
     # format „Wejście z leadgenu” z planu wysyłki + kolumny dodatkowe
     pola = ["email", "imie", "firma", "branza", "miasto", "www", "sytuacja", "obserwacja", "zrodlo_adresu", "data_pozyskania",
-            "weryfikacja", "klasa", "telefon", "wojewodztwo", "pkd", "nip"]
+            "weryfikacja", "klasa", "telefon", "wojewodztwo", "pkd", "nip", "pkd_glowny"]
     licz = {"wpisy": 0, "z_mailem": 0, "ma_strone": 0, "odrzucone_branza": 0, "duplikat_maila": 0, "leady": 0}
     leady, bufor = [], []
 
@@ -497,6 +570,9 @@ def dzien():
                     k["koniec"] = True; aktywne.remove(seg)
                 for f in nowe:
                     fid = str(f.get("id"))
+                    if not branze.nazwa_moze_pasowac(f.get("nazwa") or "", branza):
+                        widziane.add(fid)                 # kod szerszy niż branża, a nazwa nic nie mówi: bez pobierania szczegółów
+                        licz["poza_branza_nazwa"] = licz.get("poza_branza_nazwa", 0) + 1; continue
                     if minuty() > MAKS_MINUT: stop = "czas"; break
                     if PRZERWA[0]: stop = "przerwa serwisowa CEIDG"; break
                     if len(leady) >= CEL: stop = "cel"; break
@@ -509,10 +585,15 @@ def dzien():
                     licz["wpisy"] += 1
                     if not r["email"]:
                         continue
-                    if branza in WYMAGA_NAZWY and not WYMAGA_NAZWY[branza].search(r["nazwa_firmy"]):
-                        licz["poza_branza_nazwa"] = licz.get("poza_branza_nazwa", 0) + 1; continue
-                    if kod == "4520Z" and OKLEJANIE.search(r["nazwa_firmy"]):
-                        r["branza"] = "oklejanie / ppf"
+                    kod_gl, nazwa_pkd = branze.pkd_glowny(det1)
+                    if not kod_gl:
+                        licz["brak_pkd_glownego"] = licz.get("brak_pkd_glownego", 0) + 1
+                    b = branze.branza(r["nazwa_firmy"], kod_gl, nazwa_pkd)
+                    if not b:                             # PKD główny i nazwa nie pasują do żadnej naszej branży
+                        licz["poza_branza_pkd"] = licz.get("poza_branza_pkd", 0) + 1; continue
+                    if b != branza:
+                        licz["inna_branza"] = licz.get("inna_branza", 0) + 1
+                    r["branza"], r["pkd"] = b, kod_gl or kod
                     licz["z_mailem"] += 1
                     if skrot(r["email"]) in maile:
                         licz["duplikat_maila"] += 1; continue
@@ -554,7 +635,7 @@ def dzien():
     wg_branzy = {}
     for r in leady:
         wg_branzy[r["branza"]] = wg_branzy.get(r["branza"], 0) + 1
-    s = dict(licz, wg_branzy=wg_branzy, segmenty_aktywne=f"{len(aktywne)}/{len(SEGMENTY)}", partia=p_id, w_partii_razem=partie[p_id], data=DATA, powod_konca=stop or "przejrzane wszystkie PKD", minut=round(minuty()),
+    s = dict(licz, korekta=kor, wg_branzy=wg_branzy, segmenty_aktywne=f"{len(aktywne)}/{len(SEGMENTY)}", partia=p_id, w_partii_razem=partie[p_id], data=DATA, powod_konca=stop or "przejrzane wszystkie PKD", minut=round(minuty()),
              zapytania_ceidg=st["ceidg"], bledy_ceidg=st["bledy_ceidg"], zapytania_claude=st["claude"],
              koszt_claude_usd=round(c, 5), usd_na_lead=round(c / max(1, licz["leady"]), 6),
              klasa_A=sum(1 for r in leady if r["klasa"] == "A"), widziane_razem=len(widziane), plik=os.path.basename(plik),
