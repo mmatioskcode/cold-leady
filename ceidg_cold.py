@@ -445,6 +445,8 @@ def korekta(maks_minut):
         stara = (r.get("branza") or "").strip()
         lic["zgodne" if b == stara else "zmiana_branzy" if b else "odrzucone"] += 1
         wyniki.append((em, b, kod_gl))
+        if lic["sprawdzone"] % 50 == 0:
+            print(f"Korekta: {minuty():.0f} min,", json.dumps(lic, ensure_ascii=False), flush=True)
     # bezpiecznik: gdy CEIDG prawie nigdy nie zwraca PKD głównego (np. zmiana API), nie odrzucamy nikogo „w ciemno”
     z_pkd = len(wyniki)
     if z_pkd >= max(5, (z_pkd + len(brak)) // 2):
