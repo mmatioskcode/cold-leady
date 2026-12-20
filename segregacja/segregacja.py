@@ -1,0 +1,267 @@
+"""Segregacja skrzynki zbiorczej kontakt@getstykcompany.pl na 4 foldery:
+  1-Systemowe       – odbicia, autoodpowiedzi, powiadomienia usług, nasze testy, podsumowania, reklamy do nas
+  2-Odmowy          – ludzie, którzy odmawiają / każą nie pisać / wypisują się
+  3-Wyslane-oferty  – nasze własne wysłane maile i szkice ofert z obsługi klienta
+  4-Klienci         – ludzie zainteresowani, pytania, rozmowy, płatności
+
+Przenosi tylko z INBOX i tylko wiadomości starsze niż MIN_WIEK_H godzin (domyślnie 12), żeby wysyłka i obsługa
+odpowiedzi zdążyły je przeczytać (czytają INBOX po UID). Folderu Cold-wyslane (księga wysyłki) i spamu NIE rusza.
+Repo jest publiczne: log zawiera tylko liczby.
+Ludzkie odpowiedzi rozróżnia Claude Haiku (ANTHROPIC_API_KEY); bez klucza – reguły słownikowe.
+"""
+import datetime as dt
+import email
+import imaplib
+import json
+import os
+import re
+import ssl
+from email import policy
+from email.header import decode_header, make_header
+from email.utils import getaddresses, parseaddr
+
+SKRZYNKA = os.environ.get("SKRZYNKA", "kontakt@getstykcompany.pl").strip().lower()
+IMAP_HOST = os.environ.get("IMAP_HOST", "imap.dpoczta.pl")
+MIN_WIEK_H = float(os.environ.get("MIN_WIEK_H") or 12)
+TRYB = os.environ.get("TRYB", "segreguj")          # podglad = tylko liczy, segreguj = przenosi
+MODEL = os.environ.get("MODEL_KLASYFIKACJI", "claude-haiku-5-5")
+NASZE_DOMENY_TESTOWE = ("stykcompany.pl",)          # firmowa domena Mateusza: tu tylko testy
+TESTOWE_ADRESY = {a.strip().lower() for a in os.environ.get("TESTOWE_ADRESY", "styknfc@gmail.com").split(",") if a.strip()}
+
+FOLDERY = {"systemowe": "1-Systemowe", "odmowy": "2-Odmowy", "oferty": "3-Wyslane-oferty", "klienci": "4-Klienci"}
+
+SYSTEM_NADAWCA = re.compile(r"^(mailer-daemon|postmaster|no-?reply|do-?not-?reply|noreply|notifications?|powiadomienia|"
+                            r"bounce|bounces|alert|alerts|info@dhosting|newsletter|marketing|support@)", re.I)
+SYSTEM_DOMENY = re.compile(r"(^|\.)(dhosting\.pl|dpoczta\.pl|dpanel\.pl|github\.com|google\.com|googlemail\.com|cloudflare\.com|"
+                           r"mail-tester\.com|anthropic\.com|domena\.pl|az\.pl|lh\.pl|home\.pl|facebookmail\.com|linkedin\.com)$", re.I)
+AUTO_TEMAT = re.compile(r"(automatyczn|autoodpowied|auto-?reply|autorespon|out of office|nieobecn|urlop|vacation|abwesen|"
+                        r"undeliver|niedostarcz|delivery status|failure notice|returned mail|zwrot|mail delivery|"
+                        r"nie można dostarczyć|delivery has failed|zostało dostarczone|read receipt|przeczytan)", re.I)
+ODMOWA = re.compile(r"(nie jeste[śs]my zainteresowan|nie jestem zainteresowan|nie interesuje|nie dzi[eę]kuj|dzi[eę]kuj[eę],? nie|"
+                    r"nie potrzebuj|nie pisz|prosz[eę] nie pisa|prosz[eę] o nie|wypisz|usu[nń] (m[oó]j|nasz)|rodo|"
+                    r"spam|nie wyra[żz]am zgody|zg[łl]osz[eę]|mamy ju[żz] stron|nie skorzystam|nie, dzi)", re.I)
+
+licz = {k: 0 for k in ("inbox", "za_mlode", "systemowe", "odmowy", "oferty", "klienci", "haiku", "bledy")}
+
+
+def log(*a):
+    print(*a, flush=True)
+
+
+def dekoduj(v):
+    try:
+        return str(make_header(decode_header(v or "")))
+    except Exception:
+        return v or ""
+
+
+def wczytaj_konta():
+    konta = json.loads(os.environ.get("KONTA_JSON") or "[]")
+    wspolne = os.environ.get("KONTA_HASLO", "").strip()
+    for k in konta:
+        if not k.get("haslo") and wspolne:
+            k["haslo"] = wspolne
+    return konta
+
+
+def polacz(k):
+    host = k.get("imap_host") or IMAP_HOST
+    try:
+        im = imaplib.IMAP4_SSL(host, 993, ssl_context=ssl.create_default_context(), timeout=60)
+    except (ssl.SSLError, OSError):
+        im = imaplib.IMAP4(host, 143, timeout=60)
+        im.starttls(ssl_context=ssl.create_default_context())
+    im.login(k["login"], k["haslo"])
+    return im
+
+
+def prefiks_i_separator(im):
+    pref, sep = "", "."
+    try:
+        typ, ns = im.namespace()
+        s = ns[0].decode(errors="ignore") if ns and isinstance(ns[0], bytes) else str(ns[0] if ns else "")
+        m = re.match(r'\s*\(\(\s*"([^"]*)"\s+"([^"]*)"', s)
+        if typ == "OK" and m:
+            pref, sep = m.group(1), m.group(2) or "."
+    except Exception:
+        pass
+    return pref, sep
+
+
+def q(f):
+    return '"' + f.replace('"', '') + '"'
+
+
+def tekst(msg, ile=1500):
+    czesci = []
+    for cz in msg.walk():
+        if cz.get_content_maintype() == "multipart" or cz.get_filename():
+            continue
+        if cz.get_content_type() in ("text/plain", "text/html"):
+            try:
+                t = cz.get_content()
+            except Exception:
+                t = (cz.get_payload(decode=True) or b"").decode("utf-8", "ignore")
+            if cz.get_content_type() == "text/html":
+                t = re.sub(r"(?s)<(script|style).*?</\1>", " ", t)
+                t = re.sub(r"<[^>]+>", " ", t)
+            czesci.append(t)
+            if cz.get_content_type() == "text/plain":
+                break
+    t = re.sub(r"\s+", " ", " ".join(czesci))
+    # tylko świeża część (bez cytatu naszego maila)
+    t = re.split(r"(W dniu .{5,80} napisa[łl]|On .{5,80} wrote:|-----Original Message|Od: .{3,80}Wys[łl]ano:|> )", t)[0]
+    return t[:ile]
+
+
+def zapytaj_haiku(od, temat, tresc):
+    klucz = os.environ.get("ANTHROPIC_API_KEY")
+    if not klucz:
+        return None
+    try:
+        import anthropic
+        c = anthropic.Anthropic(api_key=klucz)
+        r = c.messages.create(
+            model=MODEL, max_tokens=10,
+            system=("Klasyfikujesz maile przychodzące do agencji robiącej strony WWW, która wysyła cold maile z propozycją "
+                    "darmowego demo strony. Odpowiedz JEDNYM słowem: "
+                    "odmowy (odmowa, brak zainteresowania, prośba o niepisanie/usunięcie, skarga), "
+                    "klienci (zainteresowanie, pytanie, prośba o demo/ofertę/cenę/kontakt, umawianie rozmowy, cokolwiek co wymaga odpowiedzi handlowej), "
+                    "systemowe (autoodpowiedź, powiadomienie, newsletter, reklama/oferta skierowana DO nas, spam, test)."),
+            messages=[{"role": "user", "content": f"Od: {od}\nTemat: {temat}\n\n{tresc}"}])
+        licz["haiku"] += 1
+        s = "".join(b.text for b in r.content if getattr(b, "type", "") == "text").strip().lower()
+        for k in ("odmowy", "klienci", "systemowe"):
+            if k in s:
+                return k
+    except Exception as e:
+        log("Haiku: błąd", type(e).__name__)
+    return None
+
+
+def klasyfikuj(msg, nasze):
+    od = parseaddr(msg.get("From", ""))[1].lower()
+    temat = dekoduj(msg.get("Subject", ""))
+    lok, _, dom = od.partition("@")
+    adresaci = {a.lower() for _, a in getaddresses(msg.get_all("To", []) + msg.get_all("Cc", [])) if a}
+
+    # powiadomienia z naszej obsługi klienta
+    if temat.startswith("[Styk"):
+        if re.match(r"\[Styk #\d+\]", temat):
+            return "oferty"
+        if re.match(r"\[Styk( Z#\d+\] Płatność|\] Do Ciebie|\] Rozmowa)", temat):
+            return "klienci"
+        return "systemowe"
+    # nasze własne maile (kopie wysłanych)
+    if od in nasze:
+        if adresaci - nasze:
+            return "oferty"
+        return "systemowe"
+    if od in TESTOWE_ADRESY or any(dom == d or dom.endswith("." + d) for d in NASZE_DOMENY_TESTOWE):
+        return "systemowe"
+    if (msg.get_content_type() == "multipart/report" or SYSTEM_NADAWCA.match(lok) or SYSTEM_DOMENY.search(dom)
+            or (msg.get("Auto-Submitted", "no").strip().lower() != "no")
+            or msg.get("X-Autoreply") or msg.get("X-Autorespond")
+            or (msg.get("Precedence") or "").strip().lower() in ("auto_reply", "bulk", "junk", "list")
+            or msg.get("List-Unsubscribe") or AUTO_TEMAT.search(temat)):
+        return "systemowe"
+    tr = tekst(msg)
+    k = zapytaj_haiku(od, temat, tr)
+    if k:
+        return k
+    return "odmowy" if ODMOWA.search(temat + " " + tr) else "klienci"
+
+
+def przenies(im, uids, cel, move):
+    for i in range(0, len(uids), 200):
+        zbior = ",".join(uids[i:i + 200])
+        if move:
+            typ, _ = im.uid("MOVE", zbior, q(cel))
+            if typ == "OK":
+                continue
+        typ, _ = im.uid("COPY", zbior, q(cel))
+        if typ != "OK":
+            raise RuntimeError("COPY")
+        im.uid("STORE", zbior, "+FLAGS.SILENT", r"(\Deleted)")
+    if not move:
+        im.expunge()
+
+
+def main():
+    konta = wczytaj_konta()
+    k = next((x for x in konta if x["login"].lower() == SKRZYNKA), None)
+    if not k:
+        log("Brak skrzynki zbiorczej w KONTA_JSON")
+        return 1
+    nasze = {a.lower() for x in konta for a in [x["login"]] + list(x.get("nadawcy") or [])}
+    im = polacz(k)
+    pref, sep = prefiks_i_separator(im)
+    cele = {kat: pref + nazwa for kat, nazwa in FOLDERY.items()}
+    if TRYB == "segreguj":
+        for f in cele.values():
+            im.create(q(f))          # „już istnieje” nie przeszkadza
+            try:
+                im.subscribe(q(f))
+            except Exception:
+                pass
+    typ, _ = im.select("INBOX")
+    if typ != "OK":
+        log("Nie da się otworzyć INBOX")
+        return 1
+    typ, d = im.uid("SEARCH", None, "ALL")
+    uids = (d[0] or b"").split()
+    licz["inbox"] = len(uids)
+    granica = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=MIN_WIEK_H)
+    wyniki = {kat: [] for kat in FOLDERY}
+    daty = {}
+    for i in range(0, len(uids), 500):
+        typ, dd = im.uid("FETCH", b",".join(uids[i:i + 500]).decode(), "(UID INTERNALDATE)")
+        for x in dd:
+            s = x.decode(errors="ignore") if isinstance(x, bytes) else ""
+            mu, md = re.search(r"UID (\d+)", s), re.search(r'INTERNALDATE "([^"]+)"', s)
+            if mu and md:
+                daty[mu.group(1)] = dt.datetime.strptime(md.group(1).strip(), "%d-%b-%Y %H:%M:%S %z")
+    for u in uids:
+        uid = u.decode()
+        if uid in daty and daty[uid] > granica:
+            licz["za_mlode"] += 1
+            continue
+        try:
+            typ, dd = im.uid("FETCH", uid, "(BODY.PEEK[HEADER] BODY.PEEK[TEXT]<0.20000>)")
+            h, t = b"", b""
+            for x in dd:
+                if isinstance(x, tuple):
+                    if b"HEADER" in x[0]:
+                        h = x[1]
+                    else:
+                        t = x[1]
+            msg = email.message_from_bytes(h + b"\r\n" + t, policy=policy.default)
+            kat = klasyfikuj(msg, nasze)
+        except Exception as ex:
+            log("Błąd klasyfikacji:", type(ex).__name__)
+            licz["bledy"] += 1
+            kat = "klienci"     # w razie wątpliwości lepiej, żeby człowiek zobaczył
+        wyniki[kat].append(uid)
+        licz[kat] += 1
+    if TRYB == "segreguj":
+        move = "MOVE" in [c.decode() if isinstance(c, bytes) else c for c in im.capabilities]
+        for kat, lst in wyniki.items():
+            if lst:
+                przenies(im, lst, cele[kat], move)
+    im.logout()
+    log(f"Tryb: {TRYB}; INBOX: {licz['inbox']}, za młode (<{MIN_WIEK_H:g} h, zostają): {licz['za_mlode']}")
+    for kat, nazwa in FOLDERY.items():
+        log(f"  {nazwa}: {licz[kat]}")
+    log(f"Klasyfikacje Haiku: {licz['haiku']}, błędy: {licz['bledy']}")
+    s = os.environ.get("GITHUB_STEP_SUMMARY")
+    if s:
+        with open(s, "a") as f:
+            f.write(f"### Segregacja skrzynki ({TRYB})\n\n| Folder | Wiadomości |\n|---|---|\n")
+            for kat, nazwa in FOLDERY.items():
+                f.write(f"| {nazwa} | {licz[kat]} |\n")
+            f.write(f"| zostały w INBOX (młodsze niż {MIN_WIEK_H:g} h) | {licz['za_mlode']} |\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

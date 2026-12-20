@@ -1,0 +1,52 @@
+name: Segregacja skrzynki
+
+# Porządkuje skrzynkę zbiorczą kontakt@getstykcompany.pl (tam trafia kopia poczty ze wszystkich 42 skrzynek)
+# na foldery 1-Systemowe, 2-Odmowy, 3-Wyslane-oferty, 4-Klienci. Rusza tylko INBOX i tylko maile starsze niż
+# min_wiek_h (domyślnie 12 h), żeby wysyłka i obsługa odpowiedzi zdążyły je przeczytać. Repo publiczne: log = same liczby.
+on:
+  schedule:
+    - cron: '23 */2 * * *'
+  workflow_dispatch:
+    inputs:
+      tryb:
+        description: 'podglad = tylko policz, segreguj = przenieś'
+        required: true
+        type: choice
+        options: [segreguj, podglad]
+      min_wiek_h:
+        description: 'przenoś tylko maile starsze niż tyle godzin'
+        required: false
+        default: '12'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: segregacja
+  cancel-in-progress: false
+
+jobs:
+  segregacja:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Zamaskuj hasło
+        env:
+          KONTA_HASLO: ${{ secrets.KONTA_HASLO }}
+        run: |
+          [ -n "$KONTA_HASLO" ] && echo "::add-mask::$(printf '%s' "$KONTA_HASLO" | tr -d '[:space:]')" || true
+      - run: pip install -q anthropic && python -I segregacja/test_segregacja.py
+      - name: Segreguj
+        env:
+          KONTA_JSON: ${{ secrets.KONTA_JSON }}
+          KONTA_HASLO: ${{ secrets.KONTA_HASLO }}
+          IMAP_HOST: ${{ vars.IMAP_HOST }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TESTOWE_ADRESY: ${{ secrets.TEST_ODBIORCA }}
+          TRYB: ${{ inputs.tryb || 'segreguj' }}
+          MIN_WIEK_H: ${{ inputs.min_wiek_h || '12' }}
+        run: python segregacja/segregacja.py
