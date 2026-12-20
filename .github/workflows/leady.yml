@@ -31,7 +31,7 @@ permissions:
   actions: write   # przebieg sam uruchamia następny (workflow_dispatch), bo cron GitHuba gubi większość startów
 
 concurrency:
-  group: cold-leady
+  group: ${{ inputs.tryb == 'sonda' && 'cold-leady-sonda' || 'cold-leady' }}   # sonda nie czeka 5 h za przebiegiem zbierania
   cancel-in-progress: false
 
 jobs:

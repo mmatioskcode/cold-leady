@@ -393,6 +393,12 @@ def sonda():
         w = wiersz(det1, "test", "4511Z")
         print("SONDA pola obecne:", {k: bool(w[k]) for k in ("email", "www", "telefon", "miasto", "pkd_glowny")})
         print("SONDA PKD główny:", branze.pkd_glowny(det1)[0] or "BRAK")
+        nip = re.sub(r"\D", "", w["nip"] or "")
+        if nip:
+            dn = ceidg("/firma", {"nip": nip})
+            wn = (lista(dn) or [dn])[0] if dn else {}
+            print("SONDA po NIP: klucze", list(dn.keys()) if isinstance(dn, dict) else type(dn).__name__,
+                  "| wpisów:", len(lista(dn)), "| PKD główny:", branze.pkd_glowny(wn or {})[0] or "BRAK")
     print("SONDA OK, zapytań:", st["ceidg"], "błędów:", st["bledy_ceidg"])
 
 
