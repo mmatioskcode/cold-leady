@@ -66,9 +66,6 @@ jobs:
           openssl pkeyutl -encrypt -pubin -inkey pub.pem -pkeyopt rsa_padding_mode:oaep -in k.txt -out wynik/klucz.enc
           openssl enc -aes-256-cbc -pbkdf2 -iter 100000 -in raport.json -out wynik/raport.enc -pass file:k.txt
           shred -u raport.json k.txt
-      - uses: actions/upload-artifact@v4
-        if: ${{ inputs.raport_klucz != '' }}
-        with:
-          name: raport-zaszyfrowany
-          path: wynik/
-          retention-days: 1
+          # szyfrogram (bez klucza prywatnego nieczytelny) w logu, bo artefakty nie zawsze da się pobrać
+          echo "KLUCZ_ENC:$(base64 -w0 wynik/klucz.enc)"
+          echo "RAPORT_ENC:$(base64 -w0 wynik/raport.enc)"

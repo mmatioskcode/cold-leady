@@ -228,13 +228,17 @@ def main():
     im = polacz(k)
     pref, sep = prefiks_i_separator(im)
     cele = {kat: pref + nazwa for kat, nazwa in FOLDERY.items()}
-    if TRYB == "segreguj":
-        for f in cele.values():
+    for f in cele.values():
+        if TRYB == "segreguj":
             im.create(q(f))          # „już istnieje” nie przeszkadza
-            try:
-                im.subscribe(q(f))
-            except Exception:
-                pass
+        try:
+            typ, odp = im.subscribe(q(f))    # bez subskrypcji webmail (Roundcube) nie pokazuje folderu
+            log("SUBSCRIBE", f, typ)
+        except Exception as e:
+            log("SUBSCRIBE", f, "błąd", type(e).__name__, str(e)[:120])
+    for kom in ("list", "lsub"):
+        typ, lst = getattr(im, kom)()
+        log(kom.upper() + ":", " | ".join((x.decode(errors="ignore") if isinstance(x, bytes) else str(x)) for x in lst or []))
     typ, _ = im.select("INBOX")
     if typ != "OK":
         log("Nie da się otworzyć INBOX")
