@@ -11,7 +11,7 @@ from aiosmtpd.controller import Controller
 PL = ZoneInfo("Europe/Warsaw")
 TU = os.path.dirname(os.path.abspath(__file__))
 POLA = ["email", "imie", "firma", "branza", "miasto", "www", "sytuacja", "obserwacja", "zrodlo_adresu", "data_pozyskania",
-        "weryfikacja", "klasa", "telefon", "wojewodztwo", "pkd", "nip"]
+        "weryfikacja", "klasa", "telefon", "wojewodztwo", "pkd", "nip", "pkd_glowny"]
 
 
 class Zbieracz:
@@ -132,7 +132,8 @@ def zapisz_leady(katalog, nazwa, wiersze):
         w = csv.DictWriter(f, POLA)
         w.writeheader()
         for r in wiersze:
-            w.writerow(dict({"weryfikacja": "nie_sprawdzono", "miasto": "olsztyn", "branza": "detailing / oklejanie"}, **r))
+            w.writerow(dict({"weryfikacja": "nie_sprawdzono", "miasto": "olsztyn", "branza": "detailing / oklejanie",
+                             "pkd_glowny": "4520Z"}, **r))
 
 
 KONTA = [{"login": "kontakt@getstykcompany.pl", "haslo": "x", "nadawcy": ["kontakt@getstykcompany.pl", "biuro@getstykcompany.pl",
@@ -666,3 +667,43 @@ def test_ksiega_ponawia_po_zerwanym_imap(monkeypatch):
     kk = w.Konta([{"login": "kontakt@gostykcompany.pl", "haslo": "x", "nadawcy": []}])
     kk.zapisz_w_ksiedze("kontakt@gostykcompany.pl", None, 1, "s")
     assert zapisy == [1] and "kontakt@gostykcompany.pl" not in kk.wylaczone
+
+
+def test_stare_leady_czekaja_na_korekte_branzy(S):
+    # leady sprzed 20.12 (bez pkd_glowny) nie dostają maili, dopóki leadgen nie sprawdzi ich branży po NIP
+    zapisz_leady(S.wej, "100__leady_stare.csv", [{"email": f"stary{i}@example.pl", "firma": f"Firma {i}", "branza": "sale weselne",
+                                                  "pkd_glowny": ""} for i in range(4)])
+    S.run(PON, 9)
+    assert not S.zb.maile
+    db = db_row(S)
+    assert db.execute("SELECT COUNT(*) FROM leady WHERE pkd_ok IS NULL").fetchone()[0] == 4
+    # korekta: 0 zgodny, 1 inna branża (jeszcze nie pisaliśmy -> zmiana sekwencji), 2 i 3 poza branżami
+    with open(os.path.join(S.wej, "200__korekta_1.csv"), "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerows([["email", "branza", "pkd_glowny"], ["stary0@example.pl", "sale weselne", "5621Z"],
+                     ["stary1@example.pl", "kuchnie na wymiar", "3102Z"], ["stary2@example.pl", "", "6920Z"],
+                     ["stary3@example.pl", "", ""]])
+    S.run(PON, 10)
+    db = db_row(S)
+    st = {r["email"]: (r["status"], r["sekwencja"], r["pkd_ok"]) for r in db.execute("SELECT * FROM leady")}
+    assert st["stary1@example.pl"][1] == "kuchnie-na-wymiar" and st["stary1@example.pl"][2] == 1
+    assert st["stary2@example.pl"][0] == st["stary3@example.pl"][0] == "zla_branza"
+    do = {m["To"] for m in S.zb.maile}
+    assert do <= {"stary0@example.pl", "stary1@example.pl"} and do, do
+    m = next((m for m in S.zb.maile if m["To"] == "stary1@example.pl"), None)
+    assert m is None or "kuchnie na wymiar" in m.get_content()
+
+
+def test_korekta_konczy_sekwencje_przy_innej_branzy(S):
+    zapisz_leady(S.wej, "100__leady_stare.csv", [{"email": "s@example.pl", "firma": "Firma", "branza": "sale weselne", "pkd_glowny": "5621Z"}])
+    S.dzien(PON)
+    db = db_row(S)
+    assert db.execute("SELECT status FROM leady WHERE email='s@example.pl'").fetchone()[0] == "w_sekwencji"
+    with open(os.path.join(S.wej, "200__korekta_1.csv"), "w", newline="", encoding="utf-8") as f:
+        csv.writer(f).writerows([["email", "branza", "pkd_glowny"], ["s@example.pl", "schody", "1623Z"]])
+    d = PON
+    for _ in range(8):
+        d = nastepny_roboczy(S.w, d)
+        S.dzien(d)
+    assert len([m for m in S.zb.maile if m["To"] == "s@example.pl"]) == 1     # bez FU o sali weselnej
+    assert db_row(S).execute("SELECT status FROM leady WHERE email='s@example.pl'").fetchone()[0] == "zla_branza"

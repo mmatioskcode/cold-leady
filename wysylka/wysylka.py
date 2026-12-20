@@ -66,7 +66,7 @@ EMAIL_OK = re.compile(r"^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}$")
 ZAKAZANE_DOMENY = ("stykcompany.pl",)     # domena firmowa: NIGDY nie wysyła cold maili (ani jej subdomeny; getstykcompany.pl itp. są OK)
 licz = {k: 0 for k in ("import_nowe", "import_pominiete", "uzgodnione_z_ksiegi", "odpowiedzi", "wypisani", "odbicia", "odbicia_miekkie",
                        "autoodpowiedzi", "wyslane_m1", "wyslane_fu1", "wyslane_fu2", "bledy_smtp", "konta_wylaczone", "pauzy_domen",
-                       "konta_niedostepne")}
+                       "konta_niedostepne", "korekta_ok", "korekta_zmiana_branzy", "korekta_zla_branza")}
 _zegar = [lambda: dt.datetime.now(PL)]
 
 
@@ -155,6 +155,9 @@ def baza(tryb, pierwszy_start=False):
     if istnieje and db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
         sys.exit("Stan wysyłki uszkodzony – nie wysyłam")
     db.executescript(SCHEMAT)
+    if "pkd_ok" not in [r[1] for r in db.execute("PRAGMA table_info(leady)")]:
+        # 1 = branża sprawdzona z PKD głównego firmy (CEIDG); NULL = lead sprzed 20.12, czeka na korektę z leadgenu
+        db.execute("ALTER TABLE leady ADD COLUMN pkd_ok INTEGER")
     if tryb == "produkcja":
         if not istnieje:
             flaga(db, "init", teraz().isoformat())
@@ -185,6 +188,25 @@ def czysta_nazwa(n):
     return n[:60]
 
 
+def koryguj(db, rd):
+    """Korekta branży z leadgenu (email, branza, pkd_glowny): branża sprawdzona po NIP z PKD głównego firmy.
+    Pusta branża albo inna sekwencja niż ta, którą firma już dostaje = koniec (status zla_branza, bez kolejnych maili)."""
+    for r in rd:
+        em = (r.get("email") or "").strip().lower()
+        b = (r.get("branza") or "").strip().lower()
+        sek = BRANZA_SEKWENCJA.get(b)
+        l = db.execute("SELECT status, sekwencja FROM leady WHERE email=?", (em,)).fetchone()
+        if not l:
+            continue
+        if sek and (l["status"] == "nowy" or l["sekwencja"] == sek):
+            db.execute("UPDATE leady SET branza=?, sekwencja=?, pkd_ok=1 WHERE email=?", (b, sek, em))
+            licz["korekta_ok" if l["sekwencja"] == sek else "korekta_zmiana_branzy"] += 1
+        else:
+            db.execute("UPDATE leady SET pkd_ok=0, nastepny=NULL, status=CASE WHEN status IN ('nowy','w_sekwencji') "
+                       "THEN 'zla_branza' ELSE status END WHERE email=?", (em,))
+            licz["korekta_zla_branza"] += 1
+
+
 def importuj(db):
     for plik in sorted(glob.glob(os.path.join(WEJSCIE, "*.csv"))):
         klucz = os.path.basename(plik)
@@ -192,6 +214,11 @@ def importuj(db):
             continue
         with open(plik, encoding="utf-8-sig", newline="") as f:
             rd = csv.DictReader(f)
+            if "korekta_" in klucz and rd.fieldnames and {"email", "branza"} <= set(rd.fieldnames):
+                koryguj(db, rd)
+                db.execute("INSERT INTO artefakty VALUES(?,?)", (klucz, teraz().isoformat()))
+                db.commit()
+                continue
             if not rd.fieldnames or not {"email", "firma", "branza", "miasto"} <= set(rd.fieldnames):
                 log("Import: plik bez wymaganych kolumn – pomijam")
                 continue
@@ -205,8 +232,9 @@ def importuj(db):
                         or db.execute("SELECT 1 FROM wypisani WHERE email=?", (em,)).fetchone()):
                     licz["import_pominiete"] += 1
                     continue
-                c = db.execute("INSERT OR IGNORE INTO leady(email,firma,miasto,branza,sekwencja,dodano) VALUES(?,?,?,?,?,?)",
-                               (em, firma, miasto, r.get("branza"), sek, teraz().date().isoformat()))
+                c = db.execute("INSERT OR IGNORE INTO leady(email,firma,miasto,branza,sekwencja,dodano,pkd_ok) VALUES(?,?,?,?,?,?,?)",
+                               (em, firma, miasto, r.get("branza"), sek, teraz().date().isoformat(),
+                                1 if (r.get("pkd_glowny") or "").strip() else None))
                 licz["import_nowe" if c.rowcount else "import_pominiete"] += 1
         db.execute("INSERT INTO artefakty VALUES(?,?)", (klucz, teraz().isoformat()))
         db.commit()
@@ -703,7 +731,8 @@ def plan(db, konta, dzis, zle):
         if d not in wolne:
             wolne[d] = max(0, limit_domeny(db, d, dzis) - wyslane_dzis_domena(db, d, dzis))
     zadania = []
-    for lead in db.execute("SELECT * FROM leady WHERE status='w_sekwencji' AND nastepny<=? AND proby<? ORDER BY nastepny",
+    # tylko leady z branżą sprawdzoną z PKD głównego (pkd_ok=1): reszta czeka na korektę z leadgenu
+    for lead in db.execute("SELECT * FROM leady WHERE status='w_sekwencji' AND pkd_ok=1 AND nastepny<=? AND proby<? ORDER BY nastepny",
                            (dzis.isoformat(), MAKS_PROB)).fetchall():
         d = domena(lead["nadawca"])
         if lead["nadawca"] in konto_nad and wolne.get(d, 0) > 0:
@@ -717,7 +746,7 @@ def plan(db, konta, dzis, zle):
         return zadania
     nowe_dzis = db.execute("SELECT COUNT(*) FROM wysylki WHERE krok=1 AND substr(kiedy,1,10)=? AND wynik IN ('ok','odbicie')",
                            (dzis.isoformat(),)).fetchone()[0]
-    for lead in db.execute("SELECT * FROM leady WHERE status='nowy' AND proby<? ORDER BY dodano, rowid LIMIT ?",
+    for lead in db.execute("SELECT * FROM leady WHERE status='nowy' AND pkd_ok=1 AND proby<? ORDER BY dodano, rowid LIMIT ?",
                            (MAKS_PROB, max(0, CEL_NOWYCH - nowe_dzis))).fetchall():
         if not wolne:
             break
@@ -848,7 +877,8 @@ def tryb_test(konta, sekw, kk):
 
 def podsumowanie(db, tryb):
     st = dict(db.execute("SELECT status, COUNT(*) FROM leady GROUP BY status").fetchall())
-    s = dict(licz, tryb=tryb, leady_wg_statusu=st, stop=bool(flaga(db, "stop")),
+    czeka = db.execute("SELECT COUNT(*) FROM leady WHERE status IN ('nowy','w_sekwencji') AND pkd_ok IS NULL").fetchone()[0]
+    s = dict(licz, tryb=tryb, leady_wg_statusu=st, czeka_na_korekte_branzy=czeka, stop=bool(flaga(db, "stop")),
              domeny_w_pauzie=db.execute("SELECT COUNT(*) FROM domeny WHERE pauza_do>=?", (teraz().date().isoformat(),)).fetchone()[0])
     txt = json.dumps(s, ensure_ascii=False, indent=1)
     log(txt)

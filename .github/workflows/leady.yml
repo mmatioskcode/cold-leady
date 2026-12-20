@@ -59,6 +59,35 @@ jobs:
           path: stan
           key: cold-stan-${{ github.run_id }}
           restore-keys: cold-stan-
+      - name: Pobierz wcześniejsze partie do korekty branży
+        # Leady sprzed 20.12 mają branżę z kodu wyszukiwania, nie z PKD głównego; skrypt sprawdza je po NIP (raz każdy)
+        # i zapisuje korektę, którą wysyłka stosuje do kolejki. Pliki odszyfrowane tylko na czas przebiegu.
+        if: (inputs.tryb || 'dzien') == 'dzien'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LEADY_HASLO: ${{ secrets.LEADY_HASLO }}
+          REPO: ${{ github.repository }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          mkdir -p sprawdz a
+          for p in 1 2 3 4 5 6 7 8 9 10; do
+            gh api "repos/$REPO/actions/artifacts?per_page=100&page=$p" > strona.json
+            jq -r ".artifacts[] | select(.expired==false) | select(.name|startswith(\"leady-\"))
+                   | select(.workflow_run.head_repository_id==$REPO_ID) | .id" strona.json >> lista.txt
+            [ "$(jq '.artifacts | length' strona.json)" -lt 100 ] && break
+          done
+          while read -r id; do
+            gh api "repos/$REPO/actions/artifacts/$id/zip" > a.zip || continue
+            rm -rf a/* && unzip -o -q a.zip -d a && rm a.zip
+            for f in a/leady_*.csv.enc; do
+              [ -f "$f" ] || continue
+              openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$f" -out "sprawdz/${id}__$(basename "$f" .enc)" -pass env:LEADY_HASLO \
+                || rm -f "sprawdz/${id}__$(basename "$f" .enc)"
+            done
+          done < <(sort -u lista.txt)
+          rm -rf a lista.txt strona.json
+          echo "Pliki do korekty: $(ls sprawdz | wc -l)"
       - name: Zbierz leady
         id: zbierz
         env:
@@ -70,6 +99,9 @@ jobs:
           LIMIT_USD: '0.50'
           MV_LIMIT: '1500'
         run: python ceidg_cold.py ${{ inputs.tryb || 'dzien' }}
+      - name: Usuń odszyfrowane partie
+        if: always()
+        run: rm -rf sprawdz
       - name: Zapisz stan
         if: always() && (inputs.tryb || 'dzien') == 'dzien'
         uses: actions/cache/save@v4
