@@ -122,7 +122,7 @@ def zapytaj_haiku(od, temat, tresc):
         import anthropic
         c = anthropic.Anthropic(api_key=klucz)
         r = c.messages.create(
-            model=MODEL, max_tokens=10,
+            model=MODEL, max_tokens=1000, output_config={"effort": "low"},
             system=("Klasyfikujesz maile przychodzące do agencji robiącej strony WWW, która wysyła cold maile z propozycją "
                     "darmowego demo strony. Odpowiedz JEDNYM słowem: "
                     "odmowy (odmowa, brak zainteresowania, prośba o niepisanie/usunięcie, skarga), "
@@ -135,7 +135,7 @@ def zapytaj_haiku(od, temat, tresc):
             if k in s:
                 return k
     except Exception as e:
-        log("Haiku: błąd", type(e).__name__)
+        log("Haiku: błąd", type(e).__name__, str(getattr(e, "message", ""))[:200])
     return None
 
 
