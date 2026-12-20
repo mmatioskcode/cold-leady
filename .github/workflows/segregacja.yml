@@ -17,6 +17,10 @@ on:
         description: 'przenoś tylko maile starsze niż tyle godzin'
         required: false
         default: '12'
+      raport_klucz:
+        description: 'opcjonalnie: klucz publiczny RSA (PEM w base64) – szczegóły maili trafią do zaszyfrowanego artefaktu'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -49,4 +53,22 @@ jobs:
           TESTOWE_ADRESY: ${{ secrets.TEST_ODBIORCA }}
           TRYB: ${{ inputs.tryb || 'segreguj' }}
           MIN_WIEK_H: ${{ inputs.min_wiek_h || '12' }}
+          RAPORT_PLIK: ${{ inputs.raport_klucz != '' && 'raport.json' || '' }}
         run: python segregacja/segregacja.py
+      - name: Zaszyfruj raport
+        if: ${{ inputs.raport_klucz != '' }}
+        env:
+          KLUCZ: ${{ inputs.raport_klucz }}
+        run: |
+          mkdir -p wynik
+          echo "$KLUCZ" | base64 -d > pub.pem
+          openssl rand -hex 32 > k.txt
+          openssl pkeyutl -encrypt -pubin -inkey pub.pem -pkeyopt rsa_padding_mode:oaep -in k.txt -out wynik/klucz.enc
+          openssl enc -aes-256-cbc -pbkdf2 -iter 100000 -in raport.json -out wynik/raport.enc -pass file:k.txt
+          shred -u raport.json k.txt
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.raport_klucz != '' }}
+        with:
+          name: raport-zaszyfrowany
+          path: wynik/
+          retention-days: 1
