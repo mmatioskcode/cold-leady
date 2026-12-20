@@ -187,6 +187,37 @@ def przenies(im, uids, cel, move):
         im.expunge()
 
 
+def raport(im, cele, plik):
+    """Szczegóły (nadawca, temat, data, początek treści) z folderów Klienci i Odmowy oraz z INBOX – do pliku,
+    który workflow szyfruje kluczem publicznym z wejścia raport_klucz. Nic z tego nie trafia do logu."""
+    wyn = {}
+    for nazwa, f in (("4-Klienci", cele["klienci"]), ("2-Odmowy", cele["odmowy"]), ("INBOX", "INBOX"),
+                     ("3-Wyslane-oferty", cele["oferty"]), ("1-Systemowe", cele["systemowe"])):
+        wyn[nazwa] = []
+        typ, _ = im.select(q(f), readonly=True)
+        if typ != "OK":
+            continue
+        typ, d = im.uid("SEARCH", None, "ALL")
+        for u in (d[0] or b"").split()[-200:]:
+            typ, dd = im.uid("FETCH", u.decode(), "(BODY.PEEK[HEADER] BODY.PEEK[TEXT]<0.20000>)")
+            h, t = b"", b""
+            for x in dd:
+                if isinstance(x, tuple):
+                    if b"HEADER" in x[0]:
+                        h = x[1]
+                    else:
+                        t = x[1]
+            try:
+                msg = email.message_from_bytes(h + b"\r\n" + t, policy=policy.default)
+                wyn[nazwa].append({"od": dekoduj(msg.get("From", "")), "do": dekoduj(msg.get("To", "")),
+                                   "temat": dekoduj(msg.get("Subject", "")), "data": msg.get("Date", ""),
+                                   "tresc": tekst(msg, 1500 if nazwa != "1-Systemowe" else 200)})
+            except Exception as e:
+                wyn[nazwa].append({"blad": type(e).__name__})
+    with open(plik, "w") as f:
+        json.dump(wyn, f, ensure_ascii=False, indent=1)
+
+
 def main():
     konta = wczytaj_konta()
     k = next((x for x in konta if x["login"].lower() == SKRZYNKA), None)
@@ -248,6 +279,8 @@ def main():
         for kat, lst in wyniki.items():
             if lst:
                 przenies(im, lst, cele[kat], move)
+    if os.environ.get("RAPORT_PLIK"):
+        raport(im, cele, os.environ["RAPORT_PLIK"])
     im.logout()
     log(f"Tryb: {TRYB}; INBOX: {licz['inbox']}, za młode (<{MIN_WIEK_H:g} h, zostają): {licz['za_mlode']}")
     for kat, nazwa in FOLDERY.items():
