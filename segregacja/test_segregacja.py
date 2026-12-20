@@ -23,6 +23,10 @@ def test_reguly():
     assert s.klasyfikuj(m("kontakt@gostykcompany.pl", "[Styk Z#2] Płatność: strona – Firma"), NASZE) == "klienci"
     assert s.klasyfikuj(m("kontakt@gostykcompany.pl", "[Styk] Do Ciebie: Re: x (a@b.pl)"), NASZE) == "klienci"
     assert s.klasyfikuj(m("kontakt@gostykcompany.pl", "[Styk] Podsumowanie dnia 2026-12-19"), NASZE) == "systemowe"
+    assert s.klasyfikuj(m("a@gmail.com", "Re: Strona sali weselnej", "Nie sądze ... Dziękuję- bez odbioru pozdrawiam"), NASZE) == "odmowy"
+    assert s.klasyfikuj(m("z@gmail.com", "Re: Strona z realizacjami kuchni", "Tylko ja mebli kuchnnych nie robię 🤗."), NASZE) == "odmowy"
+    assert s.klasyfikuj(m("kontakt@pilot.wp.pl", "Odpowiedź z Biura Obsługi Klienta Pilot WP [WPM#2723632] X", "Dziękujemy za zgłoszenie"), NASZE) == "systemowe"
+    assert s.klasyfikuj(m("d@gmail.com", "Re: Detal Partner – strona internetowa", "Kto u Was zajmuje się przygotowaniem maili oraz listy potencjalnych klientów? 🤦‍♂️"), NASZE) == "odmowy"
     k = m("kontakt@gostykcompany.pl", "Strona dla firmy")
     k.replace_header("To", "klient@firma.pl")
     assert s.klasyfikuj(k, NASZE) == "oferty"
