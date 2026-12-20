@@ -23,7 +23,8 @@ from email.utils import getaddresses, parseaddr
 SKRZYNKA = os.environ.get("SKRZYNKA", "kontakt@getstykcompany.pl").strip().lower()
 IMAP_HOST = os.environ.get("IMAP_HOST", "imap.dpoczta.pl")
 MIN_WIEK_H = float(os.environ.get("MIN_WIEK_H") or 12)
-TRYB = os.environ.get("TRYB", "segreguj")          # podglad = tylko liczy, segreguj = przenosi
+TRYB = os.environ.get("TRYB", "segreguj")
+PRZEKLASYFIKUJ = os.environ.get("PRZEKLASYFIKUJ", "nie") == "tak"          # podglad = tylko liczy, segreguj = przenosi
 MODEL = os.environ.get("MODEL_KLASYFIKACJI", "claude-haiku-5-5")
 NASZE_DOMENY_TESTOWE = ("stykcompany.pl",)          # firmowa domena Mateusza: tu tylko testy
 TESTOWE_ADRESY = {a.strip().lower() for a in os.environ.get("TESTOWE_ADRESY", "styknfc@gmail.com").split(",") if a.strip()}
@@ -36,12 +37,15 @@ SYSTEM_DOMENY = re.compile(r"(^|\.)(dhosting\.pl|dpoczta\.pl|dpanel\.pl|github\.
                            r"mail-tester\.com|anthropic\.com|domena\.pl|az\.pl|lh\.pl|home\.pl|facebookmail\.com|linkedin\.com)$", re.I)
 AUTO_TEMAT = re.compile(r"(automatyczn|autoodpowied|auto-?reply|autorespon|out of office|nieobecn|urlop|vacation|abwesen|"
                         r"undeliver|niedostarcz|delivery status|failure notice|returned mail|zwrot|mail delivery|"
-                        r"nie można dostarczyć|delivery has failed|zostało dostarczone|read receipt|przeczytan)", re.I)
+                        r"nie można dostarczyć|delivery has failed|zostało dostarczone|read receipt|przeczytan|zg[łl]oszeni[ea] (nr|#)|"
+                        r"\[[A-Z]{2,6}#\d+\]|ticket|dzi[eę]kujemy za (zg[łl]oszenie|wiadomo[śs][ćc]|kontakt))", re.I)
 ODMOWA = re.compile(r"(nie jeste[śs]my zainteresowan|nie jestem zainteresowan|nie interesuje|nie dzi[eę]kuj|dzi[eę]kuj[eę],? nie|"
                     r"nie potrzebuj|nie pisz|prosz[eę] nie pisa|prosz[eę] o nie|wypisz|usu[nń] (m[oó]j|nasz)|rodo|"
-                    r"spam|nie wyra[żz]am zgody|zg[łl]osz[eę]|mamy ju[żz] stron|nie skorzystam|nie, dzi)", re.I)
+                    r"spam|nie wyra[żz]am zgody|zg[łl]osz[eę]|mamy ju[żz] stron|nie skorzystam|nie, dzi|bez odbioru|"
+                    r"nie rob[ię]|nie zajmuj|nie posiadam|nie mam (sali|firmy|takiej)|nie dotyczy|pomy[łl]k|"
+                    r"nie jeste[śs]my|nie prowadz|kto u was|kto wam|sk[aą]d (ma(cie|sz)|wzi)|🤦)", re.I)
 
-licz = {k: 0 for k in ("inbox", "za_mlode", "systemowe", "odmowy", "oferty", "klienci", "haiku", "bledy")}
+licz = {k: 0 for k in ("inbox", "za_mlode", "systemowe", "odmowy", "oferty", "klienci", "haiku", "przeklasyfikowane", "bledy")}
 
 
 def log(*a):
@@ -239,57 +243,66 @@ def main():
     for kom in ("list", "lsub"):
         typ, lst = getattr(im, kom)()
         log(kom.upper() + ":", " | ".join((x.decode(errors="ignore") if isinstance(x, bytes) else str(x)) for x in lst or []))
-    typ, _ = im.select("INBOX")
-    if typ != "OK":
-        log("Nie da się otworzyć INBOX")
-        return 1
-    typ, d = im.uid("SEARCH", None, "ALL")
-    uids = (d[0] or b"").split()
-    licz["inbox"] = len(uids)
     granica = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=MIN_WIEK_H)
-    wyniki = {kat: [] for kat in FOLDERY}
-    daty = {}
-    for i in range(0, len(uids), 500):
-        typ, dd = im.uid("FETCH", b",".join(uids[i:i + 500]).decode(), "(UID INTERNALDATE)")
-        for x in dd:
-            s = x.decode(errors="ignore") if isinstance(x, bytes) else ""
-            mu, md = re.search(r"UID (\d+)", s), re.search(r'INTERNALDATE "([^"]+)"', s)
-            if mu and md:
-                daty[mu.group(1)] = dt.datetime.strptime(md.group(1).strip(), "%d-%b-%Y %H:%M:%S %z")
-    for u in uids:
-        uid = u.decode()
-        if uid in daty and daty[uid] > granica:
-            licz["za_mlode"] += 1
+    move = "MOVE" in [c.decode() if isinstance(c, bytes) else c for c in im.capabilities]
+    zrodla = [("INBOX", None)]
+    if PRZEKLASYFIKUJ:      # ponowna ocena maili już rozłożonych (np. po poprawce reguł)
+        zrodla += [(cele[kat], kat) for kat in ("klienci", "odmowy", "systemowe")]
+    for zrodlo, obecna in zrodla:
+        typ, _ = im.select(q(zrodlo))
+        if typ != "OK":
+            log("Nie da się otworzyć", zrodlo)
             continue
-        try:
-            typ, dd = im.uid("FETCH", uid, "(BODY.PEEK[HEADER] BODY.PEEK[TEXT]<0.20000>)")
-            h, t = b"", b""
+        typ, d = im.uid("SEARCH", None, "ALL")
+        uids = (d[0] or b"").split()
+        if obecna is None:
+            licz["inbox"] = len(uids)
+        wyniki = {kat: [] for kat in FOLDERY}
+        daty = {}
+        for i in range(0, len(uids), 500):
+            typ, dd = im.uid("FETCH", b",".join(uids[i:i + 500]).decode(), "(UID INTERNALDATE)")
             for x in dd:
-                if isinstance(x, tuple):
-                    if b"HEADER" in x[0]:
-                        h = x[1]
-                    else:
-                        t = x[1]
-            msg = email.message_from_bytes(h + b"\r\n" + t, policy=policy.default)
-            kat = klasyfikuj(msg, nasze)
-        except Exception as ex:
-            log("Błąd klasyfikacji:", type(ex).__name__)
-            licz["bledy"] += 1
-            kat = "klienci"     # w razie wątpliwości lepiej, żeby człowiek zobaczył
-        wyniki[kat].append(uid)
-        licz[kat] += 1
-    if TRYB == "segreguj":
-        move = "MOVE" in [c.decode() if isinstance(c, bytes) else c for c in im.capabilities]
-        for kat, lst in wyniki.items():
-            if lst:
-                przenies(im, lst, cele[kat], move)
+                t = x.decode(errors="ignore") if isinstance(x, bytes) else ""
+                mu, md = re.search(r"UID (\d+)", t), re.search(r'INTERNALDATE "([^"]+)"', t)
+                if mu and md:
+                    daty[mu.group(1)] = dt.datetime.strptime(md.group(1).strip(), "%d-%b-%Y %H:%M:%S %z")
+        for u in uids:
+            uid = u.decode()
+            if obecna is None and uid in daty and daty[uid] > granica:
+                licz["za_mlode"] += 1
+                continue
+            try:
+                typ, dd = im.uid("FETCH", uid, "(BODY.PEEK[HEADER] BODY.PEEK[TEXT]<0.20000>)")
+                h, t = b"", b""
+                for x in dd:
+                    if isinstance(x, tuple):
+                        if b"HEADER" in x[0]:
+                            h = x[1]
+                        else:
+                            t = x[1]
+                msg = email.message_from_bytes(h + b"\r\n" + t, policy=policy.default)
+                kat = klasyfikuj(msg, nasze)
+            except Exception as ex:
+                log("Błąd klasyfikacji:", type(ex).__name__)
+                licz["bledy"] += 1
+                kat = obecna or "klienci"     # w razie wątpliwości lepiej, żeby człowiek zobaczył
+            if kat == obecna:
+                continue
+            wyniki[kat].append(uid)
+            licz[kat] += 1
+            if obecna:
+                licz["przeklasyfikowane"] += 1
+        if TRYB == "segreguj":
+            for kat, lst in wyniki.items():
+                if lst:
+                    przenies(im, lst, cele[kat], move)
     if os.environ.get("RAPORT_PLIK"):
         raport(im, cele, os.environ["RAPORT_PLIK"])
     im.logout()
     log(f"Tryb: {TRYB}; INBOX: {licz['inbox']}, za młode (<{MIN_WIEK_H:g} h, zostają): {licz['za_mlode']}")
     for kat, nazwa in FOLDERY.items():
         log(f"  {nazwa}: {licz[kat]}")
-    log(f"Klasyfikacje Haiku: {licz['haiku']}, błędy: {licz['bledy']}")
+    log(f"Klasyfikacje Haiku: {licz['haiku']}, przeklasyfikowane: {licz['przeklasyfikowane']}, błędy: {licz['bledy']}")
     s = os.environ.get("GITHUB_STEP_SUMMARY")
     if s:
         with open(s, "a") as f:

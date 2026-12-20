@@ -17,6 +17,11 @@ on:
         description: 'przenoś tylko maile starsze niż tyle godzin'
         required: false
         default: '12'
+      przeklasyfikuj:
+        description: 'tak = oceń od nowa także maile w folderach 1, 2 i 4'
+        required: false
+        type: choice
+        options: [nie, tak]
       raport_klucz:
         description: 'opcjonalnie: klucz publiczny RSA (PEM w base64) – szczegóły maili trafią do zaszyfrowanego artefaktu'
         required: false
@@ -53,6 +58,7 @@ jobs:
           TESTOWE_ADRESY: ${{ secrets.TEST_ODBIORCA }}
           TRYB: ${{ inputs.tryb || 'segreguj' }}
           MIN_WIEK_H: ${{ inputs.min_wiek_h || '12' }}
+          PRZEKLASYFIKUJ: ${{ inputs.przeklasyfikuj || 'nie' }}
           RAPORT_PLIK: ${{ inputs.raport_klucz != '' && 'raport.json' || '' }}
         run: python segregacja/segregacja.py
       - name: Zaszyfruj raport
