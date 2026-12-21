@@ -142,7 +142,7 @@ def zapytaj_haiku(od, temat, tresc):
             model=MODEL, max_tokens=1000, output_config={"effort": "low"},
             system=("Klasyfikujesz maile przychodzące do agencji robiącej strony WWW, która wysyła cold maile z propozycją "
                     "darmowego demo strony. Odpowiedz JEDNYM słowem: "
-                    "odmowy (odmowa, brak zainteresowania, prośba o niepisanie/usunięcie, skarga), "
+                    "odmowy (odmowa, brak zainteresowania, „nie robię/nie zajmuję się tym”, mail nie w ich branżę, sarkazm, pretensje, prośba o niepisanie/usunięcie, skarga), "
                     "demo (prosi o demo albo się na nie zgadza: tak, poproszę, proszę przygotować, chętnie zobaczę), "
                     "klienci (zainteresowanie, pytanie, prośba o ofertę/cenę/kontakt, umawianie rozmowy, cokolwiek co wymaga odpowiedzi handlowej), "
                     "systemowe (autoodpowiedź, powiadomienie, newsletter, reklama/oferta skierowana DO nas, spam, test)."),
@@ -191,6 +191,8 @@ def klasyfikuj(msg, nasze, bez_ai=False):
     if bez_ai:
         return "czlowiek"
     tr = tekst(msg)
+    if ODMOWA.search(tr):          # jednoznaczne odmowy bez pytania modelu (Haiku potrafił wrzucić „nie robię kuchni” do Klientów)
+        return "odmowy"
     k = zapytaj_haiku(od, temat, tr)
     if k:
         return k
