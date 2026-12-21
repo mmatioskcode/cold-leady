@@ -16,14 +16,18 @@ import json
 import os
 import re
 import ssl
+import sys
 from email import policy
 from email.header import decode_header, make_header
 from email.utils import getaddresses, parseaddr
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "wysylka"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 SKRZYNKA = os.environ.get("SKRZYNKA", "kontakt@getstykcompany.pl").strip().lower()
 IMAP_HOST = os.environ.get("IMAP_HOST", "imap.dpoczta.pl")
 MIN_WIEK_H = float(os.environ.get("MIN_WIEK_H") or 12)
 TRYB = os.environ.get("TRYB", "segreguj")
+ODPISUJ = os.environ.get("ODPISUJ", "tak") == "tak"
 PRZEKLASYFIKUJ = os.environ.get("PRZEKLASYFIKUJ", "nie") == "tak"          # podglad = tylko liczy, segreguj = przenosi
 MODEL = os.environ.get("MODEL_KLASYFIKACJI", "claude-haiku-5-5")
 NASZE_DOMENY_TESTOWE = ("stykcompany.pl",)          # firmowa domena Mateusza: tu tylko testy
@@ -96,7 +100,11 @@ def q(f):
     return '"' + f.replace('"', '') + '"'
 
 
-def tekst(msg, ile=1500):
+def tekst_pelny(msg, ile=4000):
+    return tekst(msg, ile, z_cytatem=True)
+
+
+def tekst(msg, ile=1500, z_cytatem=False):
     czesci = []
     for cz in msg.walk():
         if cz.get_content_maintype() == "multipart" or cz.get_filename():
@@ -114,6 +122,8 @@ def tekst(msg, ile=1500):
                 break
     t = re.sub(r"\s+", " ", " ".join(czesci))
     # tylko świeża część (bez cytatu naszego maila)
+    if z_cytatem:
+        return t[:ile]
     t = re.split(r"(W dniu .{5,80} napisa[łl]|On .{5,80} wrote:|-----Original Message|Od: .{3,80}Wys[łl]ano:|> )", t)[0]
     return t[:ile]
 
@@ -143,7 +153,12 @@ def zapytaj_haiku(od, temat, tresc):
     return None
 
 
-def klasyfikuj(msg, nasze):
+def reguly_systemowe(msg, nasze):
+    """True, gdy na maila nie odpisujemy: powiadomienie naszej obsługi, nasz własny mail, test albo automat."""
+    return klasyfikuj(msg, nasze, bez_ai=True) in ("systemowe", "oferty")
+
+
+def klasyfikuj(msg, nasze, bez_ai=False):
     od = parseaddr(msg.get("From", ""))[1].lower()
     temat = dekoduj(msg.get("Subject", ""))
     lok, _, dom = od.partition("@")
@@ -169,6 +184,8 @@ def klasyfikuj(msg, nasze):
             or (msg.get("Precedence") or "").strip().lower() in ("auto_reply", "bulk", "junk", "list")
             or msg.get("List-Unsubscribe") or AUTO_TEMAT.search(temat)):
         return "systemowe"
+    if bez_ai:
+        return "czlowiek"
     tr = tekst(msg)
     k = zapytaj_haiku(od, temat, tr)
     if k:
@@ -218,6 +235,9 @@ def raport(im, cele, plik):
                                    "tresc": tekst(msg, 1500 if nazwa != "1-Systemowe" else 200)})
             except Exception as e:
                 wyn[nazwa].append({"blad": type(e).__name__})
+    if ODPISUJ:
+        import auto_odpowiedzi
+        wyn["ODPOWIEDZI"] = auto_odpowiedzi.raport
     with open(plik, "w") as f:
         json.dump(wyn, f, ensure_ascii=False, indent=1)
 
@@ -243,6 +263,12 @@ def main():
     for kom in ("list", "lsub"):
         typ, lst = getattr(im, kom)()
         log(kom.upper() + ":", " | ".join((x.decode(errors="ignore") if isinstance(x, bytes) else str(x)) for x in lst or []))
+    if ODPISUJ:
+        import auto_odpowiedzi
+        try:
+            auto_odpowiedzi.odpisz(im, cele, konta, nasze, TRYB)
+        except Exception as e:
+            log("Odpowiedzi: przerwane", type(e).__name__)
     granica = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=MIN_WIEK_H)
     move = "MOVE" in [c.decode() if isinstance(c, bytes) else c for c in im.capabilities]
     zrodla = [("INBOX", None)]
