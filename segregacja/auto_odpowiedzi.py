@@ -164,7 +164,7 @@ def odpisz(im_zb, cele, konta, nasze, tryb):
     po_adresie = {a.lower(): k for k in konta for a in [k["login"]] + list(k.get("nadawcy") or [])}
     granica = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=ODPISZ_DNI)
     kandydaci = []
-    for f in ("INBOX", cele["klienci"], cele["odmowy"]):
+    for f in ("INBOX", cele["demo"], cele["klienci"], cele["odmowy"]):
         typ, _ = im_zb.select(sg.q(f), readonly=True)
         if typ != "OK":
             continue

@@ -33,7 +33,7 @@ MODEL = os.environ.get("MODEL_KLASYFIKACJI", "claude-haiku-5-5")
 NASZE_DOMENY_TESTOWE = ("stykcompany.pl",)          # firmowa domena Mateusza: tu tylko testy
 TESTOWE_ADRESY = {a.strip().lower() for a in os.environ.get("TESTOWE_ADRESY", "styknfc@gmail.com").split(",") if a.strip()}
 
-FOLDERY = {"systemowe": "1-Systemowe", "odmowy": "2-Odmowy", "oferty": "3-Wyslane-oferty", "klienci": "4-Klienci"}
+FOLDERY = {"systemowe": "1-Systemowe", "odmowy": "2-Odmowy", "oferty": "3-Wyslane-oferty", "klienci": "4-Klienci", "demo": "Demo"}
 
 SYSTEM_NADAWCA = re.compile(r"^(mailer-daemon|postmaster|no-?reply|do-?not-?reply|noreply|notifications?|powiadomienia|"
                             r"bounce|bounces|alert|alerts|info@dhosting|newsletter|marketing|support@)", re.I)
@@ -49,7 +49,10 @@ ODMOWA = re.compile(r"(nie jeste[śs]my zainteresowan|nie jestem zainteresowan|n
                     r"nie rob[ię]|nie zajmuj|nie posiadam|nie mam (sali|firmy|takiej)|nie dotyczy|pomy[łl]k|"
                     r"nie jeste[śs]my|nie prowadz|kto u was|kto wam|sk[aą]d (ma(cie|sz)|wzi)|🤦)", re.I)
 
-licz = {k: 0 for k in ("inbox", "za_mlode", "systemowe", "odmowy", "oferty", "klienci", "haiku", "przeklasyfikowane", "bledy")}
+DEMO = re.compile(r"(popros[zę]|prosz[eę] (przygotowa|zrobi|o demo|wys[łl]a)|ch[eę]tnie|jestem zainteresowan|jeste[śs]my zainteresowan|"
+                  r"^\s*tak\b|mo[żz]na zobaczy|zr[oó]bcie|przygotujcie)", re.I)
+
+licz = {k: 0 for k in ("inbox", "za_mlode", "systemowe", "odmowy", "oferty", "klienci", "demo", "haiku", "przeklasyfikowane", "bledy")}
 
 
 def log(*a):
@@ -140,12 +143,13 @@ def zapytaj_haiku(od, temat, tresc):
             system=("Klasyfikujesz maile przychodzące do agencji robiącej strony WWW, która wysyła cold maile z propozycją "
                     "darmowego demo strony. Odpowiedz JEDNYM słowem: "
                     "odmowy (odmowa, brak zainteresowania, prośba o niepisanie/usunięcie, skarga), "
-                    "klienci (zainteresowanie, pytanie, prośba o demo/ofertę/cenę/kontakt, umawianie rozmowy, cokolwiek co wymaga odpowiedzi handlowej), "
+                    "demo (prosi o demo albo się na nie zgadza: tak, poproszę, proszę przygotować, chętnie zobaczę), "
+                    "klienci (zainteresowanie, pytanie, prośba o ofertę/cenę/kontakt, umawianie rozmowy, cokolwiek co wymaga odpowiedzi handlowej), "
                     "systemowe (autoodpowiedź, powiadomienie, newsletter, reklama/oferta skierowana DO nas, spam, test)."),
             messages=[{"role": "user", "content": f"Od: {od}\nTemat: {temat}\n\n{tresc}"}])
         licz["haiku"] += 1
         s = "".join(b.text for b in r.content if getattr(b, "type", "") == "text").strip().lower()
-        for k in ("odmowy", "klienci", "systemowe"):
+        for k in ("odmowy", "demo", "klienci", "systemowe"):
             if k in s:
                 return k
     except Exception as e:
@@ -190,7 +194,9 @@ def klasyfikuj(msg, nasze, bez_ai=False):
     k = zapytaj_haiku(od, temat, tr)
     if k:
         return k
-    return "odmowy" if ODMOWA.search(temat + " " + tr) else "klienci"
+    if ODMOWA.search(temat + " " + tr):
+        return "odmowy"
+    return "demo" if DEMO.search(tr) else "klienci"
 
 
 def przenies(im, uids, cel, move):
@@ -212,7 +218,7 @@ def raport(im, cele, plik):
     """Szczegóły (nadawca, temat, data, początek treści) z folderów Klienci i Odmowy oraz z INBOX – do pliku,
     który workflow szyfruje kluczem publicznym z wejścia raport_klucz. Nic z tego nie trafia do logu."""
     wyn = {}
-    for nazwa, f in (("4-Klienci", cele["klienci"]), ("2-Odmowy", cele["odmowy"]), ("INBOX", "INBOX"),
+    for nazwa, f in (("Demo", cele["demo"]), ("4-Klienci", cele["klienci"]), ("2-Odmowy", cele["odmowy"]), ("INBOX", "INBOX"),
                      ("3-Wyslane-oferty", cele["oferty"]), ("1-Systemowe", cele["systemowe"])):
         wyn[nazwa] = []
         typ, _ = im.select(q(f), readonly=True)
@@ -273,7 +279,7 @@ def main():
     move = "MOVE" in [c.decode() if isinstance(c, bytes) else c for c in im.capabilities]
     zrodla = [("INBOX", None)]
     if PRZEKLASYFIKUJ:      # ponowna ocena maili już rozłożonych (np. po poprawce reguł)
-        zrodla += [(cele[kat], kat) for kat in ("klienci", "odmowy", "systemowe")]
+        zrodla += [(cele[kat], kat) for kat in ("klienci", "odmowy", "systemowe", "demo")]
     for zrodlo, obecna in zrodla:
         typ, _ = im.select(q(zrodlo))
         if typ != "OK":

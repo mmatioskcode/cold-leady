@@ -18,7 +18,7 @@ def test_reguly():
     assert s.klasyfikuj(m("jan@firma.pl", "Out of office"), NASZE) == "systemowe"
     assert s.klasyfikuj(m("Mateusz <kontakt@stykcompany.pl>", "Re: strona", "Dobra, biorę"), NASZE) == "systemowe"
     assert s.klasyfikuj(m("jan@firma.pl", "Re: strona", "Nie jestem zainteresowany, proszę nie pisać"), NASZE) == "odmowy"
-    assert s.klasyfikuj(m("jan@firma.pl", "Re: strona", "Ile to kosztuje? Chętnie zobaczę demo"), NASZE) == "klienci"
+    assert s.klasyfikuj(m("jan@firma.pl", "Re: strona", "Ile to kosztuje? Wyślijcie cennik"), NASZE) == "klienci"
     assert s.klasyfikuj(m("kontakt@gostykcompany.pl", "[Styk #3] Szkic do zatwierdzenia: Re: strona"), NASZE) == "oferty"
     assert s.klasyfikuj(m("kontakt@gostykcompany.pl", "[Styk Z#2] Płatność: strona – Firma"), NASZE) == "klienci"
     assert s.klasyfikuj(m("kontakt@gostykcompany.pl", "[Styk] Do Ciebie: Re: x (a@b.pl)"), NASZE) == "klienci"
@@ -27,6 +27,7 @@ def test_reguly():
     assert s.klasyfikuj(m("z@gmail.com", "Re: Strona z realizacjami kuchni", "Tylko ja mebli kuchnnych nie robię 🤗."), NASZE) == "odmowy"
     assert s.klasyfikuj(m("kontakt@pilot.wp.pl", "Odpowiedź z Biura Obsługi Klienta Pilot WP [WPM#2723632] X", "Dziękujemy za zgłoszenie"), NASZE) == "systemowe"
     assert s.klasyfikuj(m("d@gmail.com", "Re: Detal Partner – strona internetowa", "Kto u Was zajmuje się przygotowaniem maili oraz listy potencjalnych klientów? 🤦‍♂️"), NASZE) == "odmowy"
+    assert s.klasyfikuj(m("t@gmail.com", "Re: NOVA MEBLE – strona internetowa", "Dzien dobry. Poproszę przygotowac"), NASZE) == "demo"
     k = m("kontakt@gostykcompany.pl", "Strona dla firmy")
     k.replace_header("To", "klient@firma.pl")
     assert s.klasyfikuj(k, NASZE) == "oferty"
