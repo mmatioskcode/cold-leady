@@ -5,7 +5,7 @@ name: Segregacja skrzynki
 # min_wiek_h (domyślnie 12 h), żeby wysyłka i obsługa odpowiedzi zdążyły je przeczytać. Repo publiczne: log = same liczby.
 on:
   schedule:
-    - cron: '23 */2 * * *'
+    - cron: '*/10 * * * *'      # odpowiedzi „od razu”; cron GitHuba bywa opóźniony
   workflow_dispatch:
     inputs:
       tryb:
@@ -17,6 +17,11 @@ on:
         description: 'przenoś tylko maile starsze niż tyle godzin'
         required: false
         default: '12'
+      odpisuj:
+        description: 'tak = odpisz ludziom (w trybie podglad tylko przygotuj treści do raportu)'
+        required: false
+        type: choice
+        options: [tak, nie]
       przeklasyfikuj:
         description: 'tak = oceń od nowa także maile w folderach 1, 2 i 4'
         required: false
@@ -48,7 +53,7 @@ jobs:
           KONTA_HASLO: ${{ secrets.KONTA_HASLO }}
         run: |
           [ -n "$KONTA_HASLO" ] && echo "::add-mask::$(printf '%s' "$KONTA_HASLO" | tr -d '[:space:]')" || true
-      - run: pip install -q anthropic && python -I segregacja/test_segregacja.py
+      - run: pip install -q anthropic dkimpy==1.1.8 && python -I segregacja/test_segregacja.py
       - name: Segreguj
         env:
           KONTA_JSON: ${{ secrets.KONTA_JSON }}
@@ -58,6 +63,11 @@ jobs:
           TESTOWE_ADRESY: ${{ secrets.TEST_ODBIORCA }}
           TRYB: ${{ inputs.tryb || 'segreguj' }}
           MIN_WIEK_H: ${{ inputs.min_wiek_h || '12' }}
+          ODPISUJ: ${{ inputs.odpisuj || 'tak' }}
+          SMTP_HOST: ${{ vars.SMTP_HOST }}
+          NADAWCA_NAZWA: ${{ vars.NADAWCA_NAZWA || 'Mateusz Lech' }}
+          DKIM_KLUCZ: ${{ secrets.DKIM_KLUCZ }}
+          DKIM_SELEKTOR: ${{ vars.DKIM_SELEKTOR || 'styk' }}
           PRZEKLASYFIKUJ: ${{ inputs.przeklasyfikuj || 'nie' }}
           RAPORT_PLIK: ${{ inputs.raport_klucz != '' && 'raport.json' || '' }}
         run: python segregacja/segregacja.py
