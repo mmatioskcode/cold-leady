@@ -1,0 +1,44 @@
+name: Odpowiedz klientowi
+
+# Ręczna odpowiedź z tej skrzynki, na którą klient napisał. Adres klienta podaje się jako sha256 (repo publiczne).
+on:
+  workflow_dispatch:
+    inputs:
+      hash:
+        description: 'sha256 adresu e-mail klienta (małe litery)'
+        required: true
+      tresc:
+        description: 'treść odpowiedzi (\n = nowa linia), bez danych osobowych'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  odpowiedz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Zamaskuj hasło
+        env:
+          KONTA_HASLO: ${{ secrets.KONTA_HASLO }}
+        run: |
+          [ -n "$KONTA_HASLO" ] && echo "::add-mask::$(printf '%s' "$KONTA_HASLO" | tr -d '[:space:]')" || true
+      - name: Wyślij
+        env:
+          KONTA_JSON: ${{ secrets.KONTA_JSON }}
+          KONTA_HASLO: ${{ secrets.KONTA_HASLO }}
+          SMTP_HOST: ${{ vars.SMTP_HOST }}
+          IMAP_HOST: ${{ vars.IMAP_HOST }}
+          NADAWCA_NAZWA: ${{ vars.NADAWCA_NAZWA || 'Mateusz Lech' }}
+          DKIM_KLUCZ: ${{ secrets.DKIM_KLUCZ }}
+          DKIM_SELEKTOR: ${{ vars.DKIM_SELEKTOR || 'styk' }}
+          ODP_HASH: ${{ inputs.hash }}
+          ODP_TRESC: ${{ inputs.tresc }}
+        run: |
+          pip install --quiet dkimpy==1.1.8
+          python segregacja/odpowiedz.py
