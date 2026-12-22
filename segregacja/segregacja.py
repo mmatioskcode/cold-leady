@@ -240,7 +240,8 @@ def raport(im, cele, plik):
                 msg = email.message_from_bytes(h + b"\r\n" + t, policy=policy.default)
                 wyn[nazwa].append({"od": dekoduj(msg.get("From", "")), "do": dekoduj(msg.get("To", "")),
                                    "temat": dekoduj(msg.get("Subject", "")), "data": msg.get("Date", ""),
-                                   "tresc": tekst(msg, 1500 if nazwa != "1-Systemowe" else 200)})
+                                   "tresc": tekst(msg, 1500 if nazwa != "1-Systemowe" else 200),
+                                   "z_cytatem": tekst_pelny(msg, 5000) if nazwa in ("Demo", "4-Klienci") else ""})
             except Exception as e:
                 wyn[nazwa].append({"blad": type(e).__name__})
     if ODPISUJ:
