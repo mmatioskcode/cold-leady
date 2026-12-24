@@ -14,6 +14,7 @@ bez zapisu stanu; produkcja = prawdziwa wysyłka, tylko gdy WYSYLKA_WLACZONA=tak
 Repo jest publiczne: log i podsumowanie zawierają tylko liczby. Hasła tylko z sekretów KONTA_HASLO/KONTA_JSON, nigdy nie są wypisywane.
 """
 import csv, datetime as dt, email.utils, glob, imaplib, json, os, random, re, smtplib, sqlite3, ssl, sys, time
+from collections import Counter
 from email.header import decode_header, make_header
 from email.message import EmailMessage
 from email.parser import BytesParser
@@ -207,6 +208,52 @@ def koryguj(db, rd):
             licz["korekta_zla_branza"] += 1
 
 
+def powod_odrzucenia(db, r):
+    """Dlaczego wiersz z pliku leadów nie wchodzi do kolejki (None = przechodzi)."""
+    em = (r.get("email") or "").strip().lower()
+    if not EMAIL_OK.match(em):
+        return "zly_email"
+    if not BRANZA_SEKWENCJA.get((r.get("branza") or "").strip().lower()):
+        return "nieznana_branza"
+    if not czysta_nazwa(r.get("firma")):
+        return "brak_nazwy"
+    if not (r.get("miasto") or "").strip():
+        return "brak_miasta"
+    if (r.get("weryfikacja") or "").strip() not in AKCEPTUJ_WERYFIKACJE:
+        return "weryfikacja_" + ((r.get("weryfikacja") or "").strip() or "pusta")
+    if db.execute("SELECT 1 FROM wypisani WHERE email=?", (em,)).fetchone():
+        return "wypisany"
+    return None
+
+
+def diagnoza_importu(db):
+    """Przegląd wszystkich dostępnych plików leadów (także już zaimportowanych): ile wierszy jest poza bazą i dlaczego.
+    Tylko liczy, niczego nie zmienia."""
+    powody, wiersze, w_bazie, pliki_bez_kolumn = Counter(), 0, set(), 0
+    for plik in sorted(glob.glob(os.path.join(WEJSCIE, "*.csv"))):
+        if "korekta_" in os.path.basename(plik):
+            continue
+        with open(plik, encoding="utf-8-sig", newline="") as f:
+            rd = csv.DictReader(f)
+            if not rd.fieldnames or not {"email", "firma", "branza", "miasto"} <= set(rd.fieldnames):
+                pliki_bez_kolumn += 1
+                continue
+            for r in rd:
+                wiersze += 1
+                em = (r.get("email") or "").strip().lower()
+                if em in w_bazie:
+                    powody["duplikat_w_plikach"] += 1
+                    continue
+                if db.execute("SELECT 1 FROM leady WHERE email=?", (em,)).fetchone():
+                    w_bazie.add(em)
+                    continue
+                powody[powod_odrzucenia(db, r) or "nie_zaimportowany"] += 1
+                w_bazie.add(em)
+    log("Diagnoza importu:", json.dumps({"wiersze_w_plikach": wiersze, "unikalne_w_bazie_z_plikow": len(w_bazie) - sum(
+        v for k, v in powody.items() if k != "duplikat_w_plikach"), "pliki_bez_kolumn": pliki_bez_kolumn, "poza_baza": dict(powody)},
+        ensure_ascii=False))
+
+
 def importuj(db):
     for plik in sorted(glob.glob(os.path.join(WEJSCIE, "*.csv"))):
         klucz = os.path.basename(plik)
@@ -227,9 +274,7 @@ def importuj(db):
                 sek = BRANZA_SEKWENCJA.get((r.get("branza") or "").strip().lower())
                 firma = czysta_nazwa(r.get("firma"))
                 miasto = (r.get("miasto") or "").strip().title()
-                if (not EMAIL_OK.match(em) or not sek or not firma or not miasto
-                        or (r.get("weryfikacja") or "").strip() not in AKCEPTUJ_WERYFIKACJE
-                        or db.execute("SELECT 1 FROM wypisani WHERE email=?", (em,)).fetchone()):
+                if powod_odrzucenia(db, r):
                     licz["import_pominiete"] += 1
                     continue
                 c = db.execute("INSERT OR IGNORE INTO leady(email,firma,miasto,branza,sekwencja,dodano,pkd_ok) VALUES(?,?,?,?,?,?,?)",
@@ -948,6 +993,10 @@ def main(smtp_factory=None, imap_factory=None, sleep=time.sleep, now=None):
         db.commit()
         log("Flaga STOP zdjęta ręcznie")
     importuj(db)
+    try:
+        diagnoza_importu(db)
+    except Exception as e:                                # diagnoza nigdy nie zatrzymuje wysyłki
+        log("Diagnoza importu: błąd", type(e).__name__)
     zle = set()
     if konta:
         zle = czytaj_skrzynki(db, konta, imap_factory)
