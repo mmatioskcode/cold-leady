@@ -717,3 +717,22 @@ def test_nazwa_firmy_z_nowa_linia_nie_psuje_tematu():
     m, temat, mid = w.zbuduj(lead, 1, "kontakt@getstykcompany.pl", sekw)
     assert temat == "Strona dla NOVA MEBLE Sp. z o.o. z Opole"
     assert "\n" not in m["Subject"]
+
+
+def test_diagnoza_importu_liczy_powody(tmp_path, monkeypatch, capsys):
+    import wysylka as w
+    monkeypatch.setattr(w, "WEJSCIE", str(tmp_path))
+    (tmp_path / "1__leady_a.csv").write_text(
+        "email,firma,branza,miasto,weryfikacja\n"
+        "ok@firma.pl,Firma,ogrody,Opole,nie_sprawdzono\n"
+        "zly-mail,Firma2,ogrody,Opole,nie_sprawdzono\n"
+        "x@firma3.pl,Firma3,ogrody,,nie_sprawdzono\n"
+        "y@firma4.pl,Firma4,warsztaty,Opole,nie_sprawdzono\n"
+        "ok@firma.pl,Firma,ogrody,Opole,nie_sprawdzono\n", encoding="utf-8")
+    db = sqlite3.connect(":memory:"); db.row_factory = sqlite3.Row
+    db.execute("CREATE TABLE leady(email TEXT PRIMARY KEY)"); db.execute("CREATE TABLE wypisani(email TEXT)")
+    db.execute("INSERT INTO leady VALUES('ok@firma.pl')")
+    w.diagnoza_importu(db)
+    out = capsys.readouterr().out
+    assert '"zly_email": 1' in out and '"brak_miasta": 1' in out and '"nieznana_branza": 1' in out
+    assert '"duplikat_w_plikach": 1' in out
