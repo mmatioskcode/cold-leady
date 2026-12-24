@@ -66,7 +66,7 @@ EMAIL_OK = re.compile(r"^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}$")
 ZAKAZANE_DOMENY = ("stykcompany.pl",)     # domena firmowa: NIGDY nie wysyła cold maili (ani jej subdomeny; getstykcompany.pl itp. są OK)
 licz = {k: 0 for k in ("import_nowe", "import_pominiete", "uzgodnione_z_ksiegi", "odpowiedzi", "wypisani", "odbicia", "odbicia_miekkie",
                        "autoodpowiedzi", "wyslane_m1", "wyslane_fu1", "wyslane_fu2", "bledy_smtp", "konta_wylaczone", "pauzy_domen",
-                       "konta_niedostepne", "korekta_ok", "korekta_zmiana_branzy", "korekta_zla_branza")}
+                       "konta_niedostepne", "korekta_ok", "korekta_zmiana_branzy", "korekta_zla_branza", "pominiete_bledne")}
 _zegar = [lambda: dt.datetime.now(PL)]
 
 
@@ -628,8 +628,13 @@ def stopka():
     return os.environ.get("STOPKA", "").replace("\\n", "\n").strip()
 
 
+def jedna_linia(x):
+    """Nazwy z CEIDG potrafią mieć znaki nowej linii/tabulatory – w nagłówku (temat) wywalają EmailMessage."""
+    return " ".join(str(x or "").split())
+
+
 def wypelnij(t, lead):
-    t = t.replace("{{nazwa_firmy}}", lead["firma"]).replace("{{miasto}}", lead["miasto"])
+    t = t.replace("{{nazwa_firmy}}", jedna_linia(lead["firma"])).replace("{{miasto}}", jedna_linia(lead["miasto"]))
     if "{{" in t:
         raise ValueError("niewypełniona zmienna")
     return t
@@ -637,7 +642,7 @@ def wypelnij(t, lead):
 
 def zbuduj(lead, krok, nadawca, sekw):
     s = sekw[lead["sekwencja"]]
-    temat = wypelnij(random.choice(s["tematy"]), lead) if krok == 1 else "Re: " + lead["temat"]
+    temat = jedna_linia(wypelnij(random.choice(s["tematy"]), lead) if krok == 1 else "Re: " + jedna_linia(lead["temat"]))
     tresc = wypelnij(s[{1: "mail1", 2: "fu1", 3: "fu2"}[krok]], lead) + ("\n\n-- \n" + stopka() if stopka() else "") + "\n"
     m = EmailMessage()
     m["From"] = email.utils.formataddr((NADAWCA_NAZWA, nadawca))
@@ -798,7 +803,14 @@ def wysylaj(db, konta, sekw, kk, dzis, zle, tryb, sleep=time.sleep):
         if db.execute("SELECT 1 FROM wypisani WHERE email=?", (lead["email"],)).fetchone():
             db.execute("UPDATE leady SET status='wypisany', nastepny=NULL WHERE email=?", (lead["email"],))
             continue
-        msg, temat, mid = zbuduj(lead, krok, nadawca, sekw)
+        try:
+            msg, temat, mid = zbuduj(lead, krok, nadawca, sekw)
+        except Exception as e:                            # jeden zły lead nie może zatrzymać całej wysyłki
+            log("Pominięty lead (nie da się zbudować maila):", type(e).__name__)
+            licz["pominiete_bledne"] += 1
+            db.execute("UPDATE leady SET proby=proby+1 WHERE email=?", (lead["email"],))
+            db.commit()
+            continue
         cel, wynik = lead["email"], "ok"
         if tryb == "produkcja":
             try:
