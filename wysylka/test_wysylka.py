@@ -707,3 +707,13 @@ def test_korekta_konczy_sekwencje_przy_innej_branzy(S):
         S.dzien(d)
     assert len([m for m in S.zb.maile if m["To"] == "s@example.pl"]) == 1     # bez FU o sali weselnej
     assert db_row(S).execute("SELECT status FROM leady WHERE email='s@example.pl'").fetchone()[0] == "zla_branza"
+
+
+def test_nazwa_firmy_z_nowa_linia_nie_psuje_tematu():
+    import wysylka as w
+    lead = {"firma": "NOVA\nMEBLE\r\n  Sp. z o.o.", "miasto": "Opole\n", "sekwencja": "x", "email": "a@b.pl",
+            "temat": "", "msgid_ost": None, "msgid1": None}
+    sekw = {"x": {"tematy": ["Strona dla {{nazwa_firmy}} z {{miasto}}"], "mail1": "Dzień dobry {{nazwa_firmy}}", "fu1": "a", "fu2": "b"}}
+    m, temat, mid = w.zbuduj(lead, 1, "kontakt@getstykcompany.pl", sekw)
+    assert temat == "Strona dla NOVA MEBLE Sp. z o.o. z Opole"
+    assert "\n" not in m["Subject"]
