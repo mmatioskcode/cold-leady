@@ -775,14 +775,12 @@ class Konta:
             log("Księga: zapis nieudany –", type(e).__name__, "– konto wstrzymane do końca przebiegu")
 
     def zamknij(self):
-        for s in self.smtp.values():
+        # dpoczta zrywa bezczynne połączenia; quit/logout na martwym gnieździe czekał po 60 s na konto (25.12: +32 min)
+        for s in list(self.smtp.values()) + list(self.imap.values()):
             try:
-                s.quit()
-            except Exception:
-                pass
-        for s in self.imap.values():
-            try:
-                s.logout()
+                if getattr(s, "sock", None):
+                    s.sock.settimeout(5)
+                s.quit() if hasattr(s, "quit") else s.logout()
             except Exception:
                 pass
 
