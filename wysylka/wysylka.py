@@ -189,15 +189,15 @@ def czysta_nazwa(n):
     return n[:60]
 
 
-def koryguj(db, rd):
+def koryguj(db, rd, tylko_niesprawdzone=False):
     """Korekta branży z leadgenu (email, branza, pkd_glowny): branża sprawdzona po NIP z PKD głównego firmy.
     Pusta branża albo inna sekwencja niż ta, którą firma już dostaje = koniec (status zla_branza, bez kolejnych maili)."""
     for r in rd:
         em = (r.get("email") or "").strip().lower()
         b = (r.get("branza") or "").strip().lower()
         sek = BRANZA_SEKWENCJA.get(b)
-        l = db.execute("SELECT status, sekwencja FROM leady WHERE email=?", (em,)).fetchone()
-        if not l:
+        l = db.execute("SELECT status, sekwencja, pkd_ok FROM leady WHERE email=?", (em,)).fetchone()
+        if not l or (tylko_niesprawdzone and l["pkd_ok"] is not None):
             continue
         if sek and (l["status"] == "nowy" or l["sekwencja"] == sek):
             db.execute("UPDATE leady SET branza=?, sekwencja=?, pkd_ok=1 WHERE email=?", (b, sek, em))
@@ -217,8 +217,6 @@ def powod_odrzucenia(db, r):
         return "nieznana_branza"
     if not czysta_nazwa(r.get("firma")):
         return "brak_nazwy"
-    if not (r.get("miasto") or "").strip():
-        return "brak_miasta"
     if (r.get("weryfikacja") or "").strip() not in AKCEPTUJ_WERYFIKACJE:
         return "weryfikacja_" + ((r.get("weryfikacja") or "").strip() or "pusta")
     if db.execute("SELECT 1 FROM wypisani WHERE email=?", (em,)).fetchone():
@@ -257,8 +255,17 @@ def diagnoza_importu(db):
 def importuj(db):
     for plik in sorted(glob.glob(os.path.join(WEJSCIE, "*.csv"))):
         klucz = os.path.basename(plik)
-        if db.execute("SELECT 1 FROM artefakty WHERE id=?", (klucz,)).fetchone():
+        ponownie = bool(db.execute("SELECT 1 FROM artefakty WHERE id=?", (klucz,)).fetchone())
+        if ponownie and "korekta_" in klucz:
+            # leady dodane później (np. bez miasta) też dostają wynik korekty
+            with open(plik, encoding="utf-8-sig", newline="") as f:
+                rd = csv.DictReader(f)
+                if rd.fieldnames and {"email", "branza"} <= set(rd.fieldnames):
+                    koryguj(db, rd, tylko_niesprawdzone=True)
+            db.commit()
             continue
+        # plik leadów już zaimportowany: czytamy ponownie i dodajemy tylko brakujące wiersze (INSERT OR IGNORE),
+        # bo reguły importu się zmieniają (np. od 25.12 lead bez miasta też wchodzi)
         with open(plik, encoding="utf-8-sig", newline="") as f:
             rd = csv.DictReader(f)
             if "korekta_" in klucz and rd.fieldnames and {"email", "branza"} <= set(rd.fieldnames):
@@ -267,7 +274,8 @@ def importuj(db):
                 db.commit()
                 continue
             if not rd.fieldnames or not {"email", "firma", "branza", "miasto"} <= set(rd.fieldnames):
-                log("Import: plik bez wymaganych kolumn – pomijam")
+                if not ponownie:
+                    log("Import: plik bez wymaganych kolumn – pomijam")
                 continue
             for r in rd:
                 em = (r.get("email") or "").strip().lower()
@@ -275,12 +283,18 @@ def importuj(db):
                 firma = czysta_nazwa(r.get("firma"))
                 miasto = (r.get("miasto") or "").strip().title()
                 if powod_odrzucenia(db, r):
-                    licz["import_pominiete"] += 1
+                    if not ponownie:
+                        licz["import_pominiete"] += 1
                     continue
                 c = db.execute("INSERT OR IGNORE INTO leady(email,firma,miasto,branza,sekwencja,dodano,pkd_ok) VALUES(?,?,?,?,?,?,?)",
                                (em, firma, miasto, r.get("branza"), sek, teraz().date().isoformat(),
                                 1 if (r.get("pkd_glowny") or "").strip() else None))
-                licz["import_nowe" if c.rowcount else "import_pominiete"] += 1
+                if c.rowcount:
+                    licz["import_nowe"] += 1
+                elif not ponownie:
+                    licz["import_pominiete"] += 1
+        if ponownie:
+            continue
         db.execute("INSERT INTO artefakty VALUES(?,?)", (klucz, teraz().isoformat()))
         db.commit()
 
@@ -679,7 +693,10 @@ def jedna_linia(x):
 
 
 def wypelnij(t, lead):
-    t = t.replace("{{nazwa_firmy}}", jedna_linia(lead["firma"])).replace("{{miasto}}", jedna_linia(lead["miasto"]))
+    miasto = jedna_linia(lead["miasto"])
+    if not miasto:                                       # część starych leadów nie ma miasta: „detailing {{miasto}}” → „detailing”
+        t = t.replace(" {{miasto}}", "")
+    t = t.replace("{{nazwa_firmy}}", jedna_linia(lead["firma"])).replace("{{miasto}}", miasto)
     if "{{" in t:
         raise ValueError("niewypełniona zmienna")
     return t

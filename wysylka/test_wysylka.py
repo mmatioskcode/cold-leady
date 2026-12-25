@@ -734,5 +734,26 @@ def test_diagnoza_importu_liczy_powody(tmp_path, monkeypatch, capsys):
     db.execute("INSERT INTO leady VALUES('ok@firma.pl')")
     w.diagnoza_importu(db)
     out = capsys.readouterr().out
-    assert '"zly_email": 1' in out and '"brak_miasta": 1' in out and '"nieznana_branza": 1' in out
+    assert '"zly_email": 1' in out and '"nie_zaimportowany": 1' in out and '"nieznana_branza": 1' in out
     assert '"duplikat_w_plikach": 1' in out
+
+
+def test_lead_bez_miasta_odzyskany_z_juz_zaimportowanego_pliku(S):
+    # 15.12 leady bez miasta odpadły przy imporcie, a pliki i korekty były już oznaczone jako przerobione
+    zapisz_leady(S.wej, "100__leady_stare.csv", [{"email": "bezmiasta@example.pl", "firma": "Firma", "branza": "detailing / oklejanie",
+                                                  "miasto": "", "pkd_glowny": ""},
+                                                 {"email": "zla@example.pl", "firma": "Zla", "branza": "detailing / oklejanie",
+                                                  "miasto": "", "pkd_glowny": ""}])
+    with open(os.path.join(S.wej, "200__korekta_1.csv"), "w", newline="", encoding="utf-8") as f:
+        csv.writer(f).writerows([["email", "branza", "pkd_glowny"], ["bezmiasta@example.pl", "detailing / oklejanie", "4520Z"],
+                                 ["zla@example.pl", "", "6920Z"]])
+    S.run(PON, 7)                                   # przed oknem: tworzy stan
+    db = S.db()
+    db.execute("DELETE FROM leady")
+    db.executemany("INSERT OR IGNORE INTO artefakty VALUES(?,?)", [("100__leady_stare.csv", "x"), ("200__korekta_1.csv", "x")])
+    db.commit(); db.close()
+    S.run(PON, 9)
+    st = {r["email"]: (r["status"], r["pkd_ok"]) for r in db_row(S).execute("SELECT * FROM leady")}
+    assert st["zla@example.pl"][0] == "zla_branza"
+    m = [m for m in S.zb.maile if m["To"] == "bezmiasta@example.pl"]
+    assert m and "{{" not in m[0].get_content() and "„detailing”" in m[0].get_content().replace("\n", " ")
