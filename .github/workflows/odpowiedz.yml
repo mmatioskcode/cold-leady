@@ -9,7 +9,24 @@ on:
         required: true
       tresc:
         description: 'treść odpowiedzi (\n = nowa linia), bez danych osobowych'
-        required: true
+        required: false
+        default: ''
+      tryb:
+        description: 'wyslij albo podglad (podglad = zaszyfrowany raport: mail klienta + nasze wysłane do niego)'
+        required: false
+        default: 'wyslij'
+      zalacznik:
+        description: 'opcjonalnie: ścieżka zaszyfrowanego załącznika w repo (np. segregacja/zalaczniki/oferta-styk-company.pdf.enc)'
+        required: false
+        default: ''
+      zalacznik_klucz:
+        description: 'klucz AES do załącznika (maskowany w logu)'
+        required: false
+        default: ''
+      raport_klucz:
+        description: 'klucz publiczny RSA (PEM w base64) do raportu w trybie podglad'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -28,6 +45,8 @@ jobs:
           KONTA_HASLO: ${{ secrets.KONTA_HASLO }}
         run: |
           [ -n "$KONTA_HASLO" ] && echo "::add-mask::$(printf '%s' "$KONTA_HASLO" | tr -d '[:space:]')" || true
+          ZK=$(jq -r '.inputs.zalacznik_klucz // ""' "$GITHUB_EVENT_PATH")
+          [ -n "$ZK" ] && echo "::add-mask::$ZK" || true
       - name: Wyślij
         env:
           KONTA_JSON: ${{ secrets.KONTA_JSON }}
