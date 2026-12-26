@@ -58,6 +58,22 @@ jobs:
           DKIM_SELEKTOR: ${{ vars.DKIM_SELEKTOR || 'styk' }}
           ODP_HASH: ${{ inputs.hash }}
           ODP_TRESC: ${{ inputs.tresc }}
+          ODP_TRYB: ${{ inputs.tryb }}
+          ODP_ZALACZNIK: ${{ inputs.zalacznik }}
+          ODP_ZALACZNIK_KLUCZ: ${{ inputs.zalacznik_klucz }}
+          RAPORT_PLIK: raport.json
         run: |
           pip install --quiet dkimpy==1.1.8
           python segregacja/odpowiedz.py
+      - name: Zaszyfruj raport
+        if: ${{ inputs.tryb == 'podglad' && inputs.raport_klucz != '' }}
+        env:
+          KLUCZ: ${{ inputs.raport_klucz }}
+        run: |
+          echo "$KLUCZ" | base64 -d > pub.pem
+          openssl rand -hex 32 > k.txt
+          openssl pkeyutl -encrypt -pubin -inkey pub.pem -pkeyopt rsa_padding_mode:oaep -in k.txt -out klucz.enc
+          openssl enc -aes-256-cbc -pbkdf2 -iter 100000 -in raport.json -out raport.enc -pass file:k.txt
+          shred -u raport.json k.txt
+          echo "KLUCZ_ENC:$(base64 -w0 klucz.enc)"
+          echo "RAPORT_ENC:$(base64 -w0 raport.enc)"
