@@ -81,7 +81,13 @@ def zalacznik():
 def main():
     h = os.environ["ODP_HASH"].strip().lower()
     tryb = os.environ.get("ODP_TRYB", "wyslij")
-    tresc = os.environ.get("ODP_TRESC", "").replace("\\n", "\n").strip() + "\n"
+    tresc = os.environ.get("ODP_TRESC", "")
+    if os.environ.get("ODP_TRESC_SZYFR", "").strip():
+        # treść zaszyfrowana kluczem z wejścia zalacznik_klucz (maskowany), żeby imiona nie trafiały do publicznego logu
+        tresc = subprocess.run(["openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2", "-iter", "100000", "-a", "-A",
+                                "-pass", "env:ODP_ZALACZNIK_KLUCZ"], input=os.environ["ODP_TRESC_SZYFR"].strip().encode(),
+                               check=True, capture_output=True).stdout.decode()
+    tresc = tresc.replace("\\n", "\n").strip() + "\n"
     konta = sg.wczytaj_konta()
     po_adresie = {a.lower(): k for k in konta for a in [k["login"]] + list(k.get("nadawcy") or [])}
     zb = po_adresie[sg.SKRZYNKA]

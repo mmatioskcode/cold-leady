@@ -11,6 +11,10 @@ on:
         description: 'treść odpowiedzi (\n = nowa linia), bez danych osobowych'
         required: false
         default: ''
+      tresc_szyfr:
+        description: 'opcjonalnie: treść zaszyfrowana (openssl aes-256-cbc pbkdf2, base64) kluczem zalacznik_klucz'
+        required: false
+        default: ''
       tryb:
         description: 'wyslij albo podglad (podglad = zaszyfrowany raport: mail klienta + nasze wysłane do niego)'
         required: false
@@ -59,6 +63,7 @@ jobs:
           ODP_HASH: ${{ inputs.hash }}
           ODP_TRESC: ${{ inputs.tresc }}
           ODP_TRYB: ${{ inputs.tryb }}
+          ODP_TRESC_SZYFR: ${{ inputs.tresc_szyfr }}
           ODP_ZALACZNIK: ${{ inputs.zalacznik }}
           ODP_ZALACZNIK_KLUCZ: ${{ inputs.zalacznik_klucz }}
           RAPORT_PLIK: raport.json
