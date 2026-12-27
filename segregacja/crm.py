@@ -24,7 +24,7 @@ import segregacja as sg
 ADRES = os.environ.get("CRM_ADRES", "https://crlohiovtpgebdgovysj.supabase.co/functions/v1/cold-sync")
 ODBIORCA = "styk-crm-cold-sync"
 MODEL = os.environ.get("MODEL_CRM", "claude-opus-5-6")
-WERSJA = "1"                 # podbij, żeby Claude ocenił od nowa wszystkie rozmowy
+WERSJA = "2"                 # podbij, żeby Claude ocenił od nowa wszystkie rozmowy
 MAKS_ANALIZ = int(os.environ.get("CRM_MAKS_ANALIZ") or 40)      # na przebieg; reszta w następnym
 MAKS_PROB = 3                # tyle razy próbujemy ocenić tę samą rozmowę, zanim odpuścimy do następnej wiadomości
 WARSZAWA = ZoneInfo("Europe/Warsaw")
@@ -43,6 +43,8 @@ zapowiada, że Mateusz sam się odezwie. Zadania ludzi to: zrobić demo, wysła�
 
 Pola:
 - podsumowanie: 1–2 krótkie zdania po polsku: kto to, czego chce, na czym stanęło. Konkretnie, bez lania wody.
+  Tekst będzie czytany także w kolejnych dniach, więc wszędzie podawaj daty („obiecane do 23.12”), a nigdy „dziś”, „jutro”, „w sobotę”,
+  „4 dni po terminie”. Nie pisz też, że czegoś nie widać w rozmowie: napisz po prostu, co jest do zrobienia.
 - co_dalej: jedna czynność w trybie rozkazującym, np. „Zrób demo strony dla gabinetu fizjoterapii i wyślij link”. Pusto, gdy nic nie trzeba.
 - czyj_ruch: „my” (my mamy coś zrobić), „klient” (czekamy na tę osobę), „nikt” (temat zamknięty, np. odmowa).
 - termin: RRRR-MM-DD, do kiedy trzeba zrobić co_dalej. Obietnica z naszego maila wiąże (demo w 2 dni = data maila + 2 dni). Pusto, gdy brak.
