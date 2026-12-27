@@ -1,4 +1,4 @@
-import datetime as dt, email, os, sqlite3, sys
+import datetime as dt, email, os, sqlite3, sys, tempfile
 from email import policy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import crm, crm_dane
@@ -108,6 +108,18 @@ def test_liczby():
     s = crm_dane.liczby(db, dt.date(2026, 12, 27))
     assert (s["razem"], s["firm"], s["nowe_dzis"], s["kolejka"], s["w_sekwencji"], s["odpowiedzi"]) == (3, 2, 1, 1, 1, 1)
     assert len(s["dni"]) == 14 and s["dni"][-1] == {"dzien": "2026-12-27", "ile": 2}
+
+
+def test_telefon_mimo_korekty():
+    """Plik korekty (bez kolumny telefon) leży obok leadów i nie może przesłonić numeru."""
+    with tempfile.TemporaryDirectory() as k:
+        kor, leady = os.path.join(k, "korekta_1.csv"), os.path.join(k, "leady_1.csv")
+        with open(kor, "w") as f:
+            f.write("email,branza,pkd_glowny\na@x.pl,meble,3109Z\n")
+        with open(leady, "w") as f:
+            f.write("email,firma,branza,miasto,telefon\na@x.pl,Firma,meble,Radom,+48600700800\n")
+        assert crm_dane.z_leadow([kor], {"a@x.pl"}) == {}
+        assert crm_dane.z_leadow([kor, leady], {"a@x.pl"})["a@x.pl"]["phone"] == "600 700 800"
 
 
 if __name__ == "__main__":
