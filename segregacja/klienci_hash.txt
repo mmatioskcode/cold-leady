@@ -1,0 +1,1 @@
+# sha256 adresów e-mail osób, które są już klientami (zapłaciły), jeden na linię – repo publiczne, więc bez adresów.

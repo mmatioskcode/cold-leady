@@ -1,4 +1,4 @@
-"""Pełne rozmowy w skrzynce zbiorczej: przy każdej ludzkiej odpowiedzi (foldery Demo, 4-Klienci, 2-Odmowy)
+"""Pełne rozmowy w skrzynce zbiorczej: przy każdej ludzkiej odpowiedzi (foldery Demo, 3-Wyslane-oferty, 4-Klienci, 2-Odmowy)
 dokłada kopie NASZYCH maili do tej osoby – cold mail i follow-upy (księga „Cold-wyslane”) oraz odpowiedzi
 („Wysłane”) ze skrzynki, na którą pisała. Kopie trafiają do tego samego folderu z oryginalną datą, oznaczone
 \\Seen i słowem StykKopia, więc webmail (widok „Wątki”) pokazuje całą rozmowę razem.
@@ -44,7 +44,7 @@ def dolacz(im_zb, cele, konta, nasze, tryb):
     po_adresie = {a.lower(): k for k in konta for a in [k["login"]] + list(k.get("nadawcy") or [])}
     od_kiedy = (dt.datetime.now() - dt.timedelta(days=DNI)).strftime("%d-%b-%Y")
     zadania = {}        # nasz adres -> [(folder, uid, adres klienta)]
-    for kat in ("demo", "klienci", "odmowy"):
+    for kat in ("demo", "oferty", "klienci", "odmowy"):
         f = cele[kat]
         typ, _ = im_zb.select(sg.q(f), readonly=True)
         if typ != "OK":
