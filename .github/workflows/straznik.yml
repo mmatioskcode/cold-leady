@@ -31,7 +31,7 @@ jobs:
         run: |
           [ "$TRYB" = "produkcja" ] || { echo "Harmonogram nie jest w produkcji – nic nie robię"; exit 0; }
           hm=$(TZ=Europe/Warsaw date +%H%M)
-          if [ "$hm" -lt 0745 ] || [ "$hm" -ge 1530 ]; then echo "Poza oknem ($hm)"; exit 0; fi
+          if [ "$hm" -lt 0745 ] || [ "$hm" -ge 1555 ]; then echo "Poza oknem ($hm)"; exit 0; fi
           aktywne=$(gh api "repos/$REPO/actions/workflows/wysylka.yml/runs?per_page=20" \
             --jq '[.workflow_runs[] | select(.status != "completed")] | length')
           if [ "$aktywne" -gt 0 ]; then echo "Wysyłka trwa albo czeka ($aktywne)"; exit 0; fi
