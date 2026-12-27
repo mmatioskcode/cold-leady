@@ -204,7 +204,7 @@ jobs:
           DALEJ: ${{ steps.zapis.outputs.dalej }}
         run: |
           hm=$(TZ=Europe/Warsaw date +%H%M)
-          if [ "$DALEJ" = "tak" ] && [ "$hm" -ge 0800 ] && [ "$hm" -lt 1530 ]; then
+          if [ "$DALEJ" = "tak" ] && [ "$hm" -ge 0800 ] && [ "$hm" -lt 1555 ]; then
             s=0
           else
             cel=$(TZ=Europe/Warsaw date -d "08:00:30" +%s)
