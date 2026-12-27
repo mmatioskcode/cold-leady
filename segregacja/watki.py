@@ -32,12 +32,54 @@ def foldery_nadawcy(im):
     return [f for f in (ksiega, wysl) if f]
 
 
+_mid_cache = {}
+
+
+def mids_w_folderze(im_zb, folder):
+    """Zbiór Message-ID wiadomości w folderze (raz na przebieg, potem uzupełniany przy dokładaniu)."""
+    if folder not in _mid_cache:
+        ids = set()
+        if im_zb.select(sg.q(folder), readonly=True)[0] == "OK":
+            typ, d = im_zb.uid("SEARCH", None, "ALL")
+            uids = (d[0] or b"").split()
+            for i in range(0, len(uids), 200):
+                typ, dd = im_zb.uid("FETCH", b",".join(uids[i:i + 200]).decode(), "(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])")
+                for x in dd or []:
+                    if isinstance(x, tuple):
+                        m = email.message_from_bytes(x[1])
+                        if m.get("Message-ID"):
+                            ids.add(m["Message-ID"].strip())
+        _mid_cache[folder] = ids
+    return _mid_cache[folder]
+
+
 def jest_w_folderze(im_zb, folder, mid):
-    typ, _ = im_zb.select(sg.q(folder))
-    if typ != "OK":
-        return True
-    typ, d = im_zb.uid("SEARCH", None, "HEADER", "Message-ID", '"' + mid.replace('"', "") + '"')
-    return typ == "OK" and bool((d[0] or b"").split())
+    return mid in mids_w_folderze(im_zb, folder)
+
+
+def usun_duplikaty(im_zb, foldery, tryb):
+    """Usuwa podwójne KOPIE naszych maili (StykKopia, ten sam Message-ID) – oryginały leżą w skrzynkach nadawców."""
+    n = 0
+    for f in foldery:
+        if im_zb.select(sg.q(f))[0] != "OK":
+            continue
+        typ, d = im_zb.uid("SEARCH", None, "KEYWORD", FLAGA_KOPIA)
+        widziane, zbedne = set(), []
+        for u in (d[0] or b"").split():
+            typ, dd = im_zb.uid("FETCH", u.decode(), "(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])")
+            raw = next((x[1] for x in dd if isinstance(x, tuple)), b"")
+            mid = (email.message_from_bytes(raw).get("Message-ID") or "").strip()
+            if mid and mid in widziane:
+                zbedne.append(u.decode())
+            widziane.add(mid)
+        if zbedne and tryb == "segreguj":
+            im_zb.uid("STORE", ",".join(zbedne), "+FLAGS.SILENT", r"(\Deleted)")
+            if "UIDPLUS" in [c.decode() if isinstance(c, bytes) else c for c in im_zb.capabilities]:
+                im_zb.uid("EXPUNGE", ",".join(zbedne))
+            else:
+                im_zb.expunge()
+        n += len(zbedne)
+    return n
 
 
 def dolacz(im_zb, cele, konta, nasze, tryb):
@@ -87,10 +129,14 @@ def dolacz(im_zb, cele, konta, nasze, tryb):
                             typ, _ = im_zb.append(sg.q(f_zb), r"(\Seen " + FLAGA_KOPIA + ")", data, raw)
                             if typ == "OK":
                                 licz["dolozone"] += 1
+                                mids_w_folderze(im_zb, f_zb).add(mid)
                 if tryb == "segreguj" and im_zb.select(sg.q(f_zb))[0] == "OK":
                     im_zb.uid("STORE", uid, "+FLAGS", "(" + FLAGA_WATEK + ")")
             im.logout()
         except Exception as e:
             licz["bledy"] += 1
             sg.log("Wątki: błąd skrzynki", type(e).__name__)
+    _mid_cache.clear()
+    licz["duplikaty"] = usun_duplikaty(im_zb, ["INBOX"] + [cele[k] for k in ("demo", "oferty", "klienci", "odmowy")], tryb)
+    sg.log(f"Wątki: usunięte podwójne kopie {licz['duplikaty']}")
     sg.log(f"Wątki: odpowiedzi {licz['odpowiedzi']}, dołożone nasze maile {licz['dolozone']}, błędy {licz['bledy']}")

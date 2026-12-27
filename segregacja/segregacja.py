@@ -208,6 +208,8 @@ def klasyfikuj(msg, nasze, bez_ai=False):
     if bez_ai:
         return "czlowiek"
     tr = tekst(msg)
+    if re.fullmatch(r"\W*(tak|так|poproszę|poprosze|chętnie|chetnie)\W*", tr.strip(), re.I):
+        return "demo"             # samo „tak” na pytanie o darmowe demo (Haiku brał „Так” za systemowe)
     if ODMOWA.search(tr):          # jednoznaczne odmowy bez pytania modelu (Haiku potrafił wrzucić „nie robię kuchni” do Klientów)
         return "odmowy"
     k = zapytaj_haiku(od, temat, tr)
@@ -316,7 +318,7 @@ def otaguj(im, cele, nasze, move):
         uids = (d[0] or b"").split()
         if zrodlo == "INBOX":
             licz["inbox"] = len(uids)
-        przenies_do = {"systemowe": [], "klienci": []}
+        przenies_do = {"systemowe": [], "klienci": [], "INBOX": []}
         for uid, (flagi, h, data) in naglowki(im, uids).items():
             if zrodlo == "INBOX" and not mozna_ruszyc(h, data, granica):
                 licz["za_mlode"] += 1
@@ -341,13 +343,15 @@ def otaguj(im, cele, nasze, move):
                     stare = [FLAGA_KAT + k for k in LUDZKIE if k != kat]
                     im.uid("STORE", uid, "-FLAGS", "(" + " ".join(stare) + ")")
                     im.uid("STORE", uid, "+FLAGS", "(" + FLAGA_KAT + kat + ")")
+                if zrodlo == cele["systemowe"]:
+                    przenies_do["INBOX"].append(uid)      # człowiek wzięty kiedyś za automat – folder wybierze po_osobach
             elif kat in przenies_do and zrodlo != cele[kat]:
                 przenies_do[kat].append(uid)
                 licz[kat] += 1
         if TRYB == "segreguj":
             for kat, lst in przenies_do.items():
                 if lst:
-                    przenies(im, lst, cele[kat], move)
+                    przenies(im, lst, cele.get(kat, kat), move)
 
 
 def dostal_oferte(konto, klient, cache):
