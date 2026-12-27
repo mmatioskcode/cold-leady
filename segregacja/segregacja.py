@@ -397,7 +397,7 @@ def po_osobach(im, cele, konta, nasze, move):
                 kiedy = data
             osoby.setdefault(od, []).append((f, uid, kat_z_flag(flagi), kiedy, nasz,
                                              f != "INBOX" or mozna_ruszyc(h, data, granica)))
-        if f != "INBOX":
+        if True:
             typ, d = im.uid("SEARCH", None, "KEYWORD", "StykKopia")
             for uid, (flagi, h, data) in naglowki(im, (d[0] or b"").split(), "TO").items():
                 for _, a in getaddresses([str(x) for x in h.get_all("To", [])]):
@@ -424,10 +424,11 @@ def po_osobach(im, cele, konta, nasze, move):
         for f, uid, _, _, _, mozna in lista:
             if f != cel and mozna:
                 ruchy.setdefault((f, cel), []).append(uid)
-        if cel != "INBOX":                  # kopii naszych maili nie wkładamy do INBOX (czyta go wysyłka)
-            for f, uid in kopie.get(od, []):
-                if f != cel:
-                    ruchy.setdefault((f, cel), []).append(uid)
+        # kopie naszych maili idą za osobą, także do INBOX: wysyłka przeczyta je jako „odpowiedź” tej osoby,
+        # ale ona już odpisała (kopie powstają tylko dla osób z ludzką odpowiedzią), więc nic się nie zmienia
+        for f, uid in kopie.get(od, []):
+            if f != cel:
+                ruchy.setdefault((f, cel), []).append(uid)
     for k, v in cache.items():
         if k[0] == "im":
             try:
