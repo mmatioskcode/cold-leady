@@ -212,6 +212,8 @@ def klasyfikuj(msg, nasze, bez_ai=False):
     pierwsza = re.split(r"\s+(pon|wt|śr|czw|pt|sob|niedz|пн|вт|ср|чт|пт|сб|нд|mon|tue|wed|thu|fri|sat|sun)[a-zа-яę.]*,?\s+\d", pierwsza, 1, flags=re.I)[0]
     if re.fullmatch(r"\W*(tak|так|poproszę|poprosze|chętnie|chetnie)\W*", pierwsza.strip(), re.I):
         return "demo"             # samo „tak” na pytanie o darmowe demo (Haiku brał „Так” za systemowe)
+    if re.fullmatch(r"\W*(dzi[eę]kuj[eę]|dzi[eę]kujemy|dzi[eę]ki|ok|okej|super|świetnie|spoko)\W*", pierwsza.strip(), re.I):
+        return "inne"             # samo podziękowanie (np. za obietnicę demo) to nie odmowa
     if ODMOWA.search(tr):          # jednoznaczne odmowy bez pytania modelu (Haiku potrafił wrzucić „nie robię kuchni” do Klientów)
         return "odmowy"
     k = zapytaj_haiku(od, temat, tr)
