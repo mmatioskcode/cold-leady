@@ -52,10 +52,12 @@ ODMOWA = re.compile(r"(nie jeste[śs]my zainteresowan|nie jestem zainteresowan|n
                     r"nie potrzebuj|nie pisz|prosz[eę] nie pisa|prosz[eę] o nie|wypisz|usu[nń] (m[oó]j|nasz)|rodo|"
                     r"spam|nie wyra[żz]am zgody|zg[łl]osz[eę]|mamy ju[żz] stron|nie skorzystam|nie, dzi|bez odbioru|"
                     r"nie rob[ię]|nie zajmuj|nie posiadam|nie mam (sali|firmy|takiej)|nie dotyczy|pomy[łl]k|"
-                    r"nie jeste[śs]my|nie prowadz|kto u was|kto wam|sk[aą]d (ma(cie|sz)|wzi)|🤦)", re.I)
+                    r"nie jeste[śs]my|nie prowadz|kto u was|kto wam|sk[aą]d (ma(cie|sz)|wzi)|🤦|przesta[ćcn]\w* (do mnie |do nas )?pisa|"
+                    r"posiadam(y)? (ju[żz] )?stron|mam(y)? (ju[żz] )?stron|emeryt|gdybym potrzebowa|nie organizuj|"
+                    r"nie skorzystamy|nie jest nam potrzebn|nie potrzebujemy)", re.I)
 
 DEMO = re.compile(r"(popros[zę]|prosz[eę] (przygotowa|zrobi|o demo|wys[łl]a)|ch[eę]tnie|jestem zainteresowan|jeste[śs]my zainteresowan|"
-                  r"^\s*tak\b|mo[żz]na zobaczy|zr[oó]bcie|przygotujcie)", re.I)
+                  r"^\s*(tak|так)\b|mo[żz]na zobaczy|zr[oó]bcie|przygotujcie)", re.I)
 
 licz = {k: 0 for k in ("inbox", "za_mlode", "systemowe", "odmowy", "oferty", "klienci", "demo", "inne", "haiku", "przeklasyfikowane",
                        "bledy", "osoby")}
@@ -166,8 +168,8 @@ def zapytaj_haiku(od, temat, tresc):
             messages=[{"role": "user", "content": f"Od: {od}\nTemat: {temat}\n\n{tresc}"}])
         licz["haiku"] += 1
         s = "".join(b.text for b in r.content if getattr(b, "type", "") == "text").strip().lower()
-        for k in ("odmowy", "demo", "inne", "systemowe"):
-            if k in s:
+        for rdzen, k in (("odmow", "odmowy"), ("demo", "demo"), ("inn", "inne"), ("system", "systemowe")):
+            if rdzen in s:         # model pisze czasem „odmowa” zamiast „odmowy”
                 return k
     except Exception as e:
         log("Haiku: błąd", type(e).__name__, str(getattr(e, "message", ""))[:200])
@@ -307,7 +309,9 @@ def otaguj(im, cele, nasze, move):
     for zrodlo in zrodla:
         if im.select(q(zrodlo))[0] != "OK":
             continue
-        warunki = ["NOT", "KEYWORD", "StykKopia"] + sum((["NOT", "KEYWORD", FLAGA_KAT + k] for k in LUDZKIE), [])
+        warunki = ["NOT", "KEYWORD", "StykKopia"]
+        if not PRZEKLASYFIKUJ:      # przeklasyfikuj = oceń od nowa także wiadomości z nadaną kategorią
+            warunki += sum((["NOT", "KEYWORD", FLAGA_KAT + k] for k in LUDZKIE), [])
         typ, d = im.uid("SEARCH", None, *warunki)
         uids = (d[0] or b"").split()
         if zrodlo == "INBOX":
@@ -333,7 +337,9 @@ def otaguj(im, cele, nasze, move):
                 licz["bledy"] += 1
                 continue
             if kat in LUDZKIE:
-                if TRYB == "segreguj":
+                if TRYB == "segreguj" and kat_z_flag(flagi) != kat:
+                    stare = [FLAGA_KAT + k for k in LUDZKIE if k != kat]
+                    im.uid("STORE", uid, "-FLAGS", "(" + " ".join(stare) + ")")
                     im.uid("STORE", uid, "+FLAGS", "(" + FLAGA_KAT + kat + ")")
             elif kat in przenies_do and zrodlo != cele[kat]:
                 przenies_do[kat].append(uid)

@@ -10,7 +10,8 @@ def m(od, temat, tresc="", **h):
     t = f"From: {od}\r\nTo: kontakt@gostykcompany.pl\r\nSubject: {temat}\r\n"
     for k, v in h.items():
         t += f"{k.replace('_', '-')}: {v}\r\n"
-    return email.message_from_string(t + "\r\n" + tresc, policy=policy.default)
+    t += "Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n"
+    return email.message_from_bytes((t + "\r\n" + tresc).encode(), policy=policy.default)
 
 def test_reguly():
     assert s.klasyfikuj(m("MAILER-DAEMON@x.pl", "Undelivered Mail"), NASZE) == "systemowe"
@@ -38,6 +39,10 @@ def test_reguly():
     assert not s.mozna_ruszyc(k2, g, g - dt.timedelta(hours=6))
     assert s.mozna_ruszyc(k2, g - dt.timedelta(hours=7), g - dt.timedelta(hours=6))
     assert s.kat_z_flag("\\Seen StykKdemo") == "demo" and s.kat_z_flag("\\Seen") is None
+    for tr in ("Proszę przestać do mnie pisać", "Posiadamy stronę internetową oraz nie organizujemy wesel",
+               "dzięki za oferte ale jestem już emerytem", "Gdybym potrzebował strony zrobiłbym już ją dawno sam"):
+        assert s.klasyfikuj(m("x@gmail.com", "Re: strona", tr), NASZE) == "odmowy", tr
+    assert s.klasyfikuj(m("r@gmail.com", "Re: strona", "Так"), NASZE) == "demo"
     assert s.CENA.search("kosztuje od 1 900 zł") and not s.CENA.search("darmowe demo")
 
 if __name__ == "__main__":
