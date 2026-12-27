@@ -212,6 +212,17 @@ jobs:
             s=$(( cel - $(date +%s) )); [ "$s" -gt 18000 ] && s=18000
           fi
           echo "Następny przebieg za ${s}s (teraz $hm, dalej=${DALEJ:-nie})"
-          [ "$s" -gt 0 ] && sleep "$s"
+          # Cron segregacji rusza co 3–7 h, więc przy okazji (runner i tak czeka) co 10 min odpalamy segregację
+          # z auto-odpowiedziami. Dwa przebiegi naraz nie ruszą: segregacja ma concurrency (kolejka), a dedup w skrzynce.
+          seg() { gh api -X POST "repos/${{ github.repository }}/actions/workflows/segregacja.yml/dispatches" \
+                    -f ref="${{ github.event.repository.default_branch }}" -f "inputs[tryb]=segreguj" >/dev/null 2>&1 \
+                    && echo "Segregacja odpalona $(TZ=Europe/Warsaw date +%H:%M)" || echo "Segregacja: dispatch nieudany"; }
+          seg
+          koniec=$(( $(date +%s) + s ))
+          while [ "$(date +%s)" -lt "$koniec" ]; do
+            r=$(( koniec - $(date +%s) )); [ "$r" -gt 600 ] && r=600
+            sleep "$r"
+            [ "$(date +%s)" -lt "$koniec" ] && seg
+          done
           gh api -X POST "repos/${{ github.repository }}/actions/workflows/wysylka.yml/dispatches" \
             -f ref="${{ github.event.repository.default_branch }}" -f "inputs[tryb]=produkcja"
