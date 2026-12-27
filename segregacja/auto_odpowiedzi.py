@@ -173,7 +173,7 @@ def odpisz(im_zb, cele, konta, nasze, tryb):
             typ, dd = im_zb.uid("FETCH", u.decode(), "(FLAGS BODY.PEEK[])")
             raw = next((x[1] for x in dd if isinstance(x, tuple)), b"")
             flagi = b" ".join(x[0] if isinstance(x, tuple) else x for x in dd if x)
-            if FLAGA_POMIN.encode() in flagi or FLAGA_ODPISANE.encode() in flagi:
+            if FLAGA_POMIN.encode() in flagi or FLAGA_ODPISANE.encode() in flagi or b"StykKopia" in flagi:
                 continue
             msg = email.message_from_bytes(raw, policy=policy.default)
             try:
