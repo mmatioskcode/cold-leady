@@ -208,7 +208,9 @@ def klasyfikuj(msg, nasze, bez_ai=False):
     if bez_ai:
         return "czlowiek"
     tr = tekst(msg)
-    if re.fullmatch(r"\W*(tak|так|poproszę|poprosze|chętnie|chetnie)\W*", tr.strip(), re.I):
+    pierwsza = next((l for l in tr.strip().splitlines() if l.strip()), "")
+    pierwsza = re.split(r"\s+(pon|wt|śr|czw|pt|sob|niedz|пн|вт|ср|чт|пт|сб|нд|mon|tue|wed|thu|fri|sat|sun)[a-zа-яę.]*,?\s+\d", pierwsza, 1, flags=re.I)[0]
+    if re.fullmatch(r"\W*(tak|так|poproszę|poprosze|chętnie|chetnie)\W*", pierwsza.strip(), re.I):
         return "demo"             # samo „tak” na pytanie o darmowe demo (Haiku brał „Так” za systemowe)
     if ODMOWA.search(tr):          # jednoznaczne odmowy bez pytania modelu (Haiku potrafił wrzucić „nie robię kuchni” do Klientów)
         return "odmowy"
