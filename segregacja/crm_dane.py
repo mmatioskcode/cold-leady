@@ -83,7 +83,7 @@ def liczby(db, dzis=None):
 
 def main():
     szukane = {x["email"] for x in crm.wyslij("stan")["watki"] if not x["lead_checked"]}
-    znalezione, stat = {}, None
+    znalezione, stat, w_plikach = {}, None, 0
     with tempfile.TemporaryDirectory() as kat:
         stany = artefakty("&name=wysylka-stan")
         for p in (odszyfruj(stany[0], "wysylka.db.enc", kat) if stany else [])[:1]:
@@ -103,8 +103,9 @@ def main():
             for e, d in z_leadow(odszyfruj(a, "*.csv.enc", kat), brak_tel).items():
                 znalezione[e] = {**d, **{k: v for k, v in znalezione.get(e, {}).items() if v}}
                 brak_tel.discard(e)
+                w_plikach += 1
     crm.wyslij("leady", leady=[{"email": e, **znalezione.get(e, {})} for e in sorted(szukane)], wysylka=stat)
-    print(f"CRM: osoby do uzupełnienia {len(szukane)}, znalezione {len(znalezione)}, "
+    print(f"CRM: osoby do uzupełnienia {len(szukane)}, znalezione {len(znalezione)}, w plikach leadów {w_plikach}, "
           f"z telefonem {sum(1 for d in znalezione.values() if d['phone'])}, liczby wysyłki: {'tak' if stat else 'nie'}")
 
 
