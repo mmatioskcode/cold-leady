@@ -492,6 +492,12 @@ def main():
             watki.dolacz(im, cele, konta, nasze, TRYB)
         except Exception as e:
             log("Wątki: przerwane", type(e).__name__)
+    if TRYB == "segreguj" and os.environ.get("CRM", "tak") == "tak":
+        import crm
+        try:
+            crm.synchronizuj(im, cele, nasze)        # tylko odczyt skrzynki; błąd CRM nie zatrzymuje segregacji
+        except Exception as e:
+            log("CRM: przerwane", type(e).__name__)
     if os.environ.get("RAPORT_PLIK"):
         raport(im, cele, os.environ["RAPORT_PLIK"])
     im.logout()

@@ -34,6 +34,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write      # token OIDC, którym segregacja/crm.py przedstawia się funkcji cold-sync w CRM (zamiast sekretu)
 
 concurrency:
   group: segregacja
@@ -53,7 +54,7 @@ jobs:
           KONTA_HASLO: ${{ secrets.KONTA_HASLO }}
         run: |
           [ -n "$KONTA_HASLO" ] && echo "::add-mask::$(printf '%s' "$KONTA_HASLO" | tr -d '[:space:]')" || true
-      - run: pip install -q anthropic dkimpy==1.1.8 && python -I segregacja/test_segregacja.py
+      - run: pip install -q anthropic dkimpy==1.1.8 && python -I segregacja/test_segregacja.py && python -I segregacja/test_crm.py
       - name: Segreguj
         env:
           KONTA_JSON: ${{ secrets.KONTA_JSON }}

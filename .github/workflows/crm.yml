@@ -1,0 +1,32 @@
+name: CRM – telefony i liczby
+
+# Dokłada do sekcji „Cold Mail” w CRM telefony z CEIDG (z zaszyfrowanych leadów) i liczby z wysyłki.
+# Same rozmowy wysyła do CRM segregacja/crm.py w workflow „Segregacja skrzynki”. Repo publiczne: log = same liczby.
+on:
+  schedule:
+    - cron: '23 5-20 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read        # pobranie zaszyfrowanych artefaktów leady-* i wysylka-stan
+  id-token: write      # token OIDC dla funkcji cold-sync w CRM
+
+concurrency:
+  group: crm
+  cancel-in-progress: false
+
+jobs:
+  dane:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Uzupełnij CRM
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LEADY_HASLO: ${{ secrets.LEADY_HASLO }}
+        run: python segregacja/crm_dane.py
