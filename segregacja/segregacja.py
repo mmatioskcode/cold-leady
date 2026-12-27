@@ -288,7 +288,7 @@ def main():
         if typ != "OK":
             log("Nie da się otworzyć", zrodlo)
             continue
-        typ, d = im.uid("SEARCH", None, "ALL")
+        typ, d = im.uid("SEARCH", None, "NOT", "KEYWORD", "StykKopia")   # kopie naszych maili (watki.py) zostają przy rozmowie
         uids = (d[0] or b"").split()
         if obecna is None:
             licz["inbox"] = len(uids)
@@ -331,6 +331,12 @@ def main():
             for kat, lst in wyniki.items():
                 if lst:
                     przenies(im, lst, cele[kat], move)
+    if os.environ.get("WATKI", "tak") == "tak":
+        import watki
+        try:
+            watki.dolacz(im, cele, konta, nasze, TRYB)
+        except Exception as e:
+            log("Wątki: przerwane", type(e).__name__)
     if os.environ.get("RAPORT_PLIK"):
         raport(im, cele, os.environ["RAPORT_PLIK"])
     im.logout()
