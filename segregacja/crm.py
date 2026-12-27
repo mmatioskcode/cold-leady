@@ -259,7 +259,8 @@ def synchronizuj(im, cele, nasze):
         sg.log("CRM: brak tokenu GitHuba, pomijam")
         return
     znane = {x["email"]: x["content_hash"] for x in wyslij("stan")["watki"]}
-    osoby = zbierz(im, cele, nasze)
+    # odmów Mateusz nie chce w CRM: zostają tylko w skrzynce, a kto odmówi później, zniknie z list przy „koniec”
+    osoby = {a: o for a, o in zbierz(im, cele, nasze).items() if o["folder"] != "odmowa"}
     licz["rozmowy"] = len(osoby)
     for adres, o in osoby.items():
         h = odcisk(o)
