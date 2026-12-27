@@ -43,6 +43,7 @@ def test_reguly():
                "dzięki za oferte ale jestem już emerytem", "Gdybym potrzebował strony zrobiłbym już ją dawno sam"):
         assert s.klasyfikuj(m("x@gmail.com", "Re: strona", tr), NASZE) == "odmowy", tr
     assert s.klasyfikuj(m("r@gmail.com", "Re: strona", "Так"), NASZE) == "demo"
+    assert s.klasyfikuj(m("r@gmail.com", "Re: strona", "Так пн, 21 груд. 2026 р. о 13:44 Mateusz Lech <kontakt@x.pl> пише: > Dzień dobry"), NASZE) == "demo"
     assert s.CENA.search("kosztuje od 1 900 zł") and not s.CENA.search("darmowe demo")
 
 if __name__ == "__main__":
