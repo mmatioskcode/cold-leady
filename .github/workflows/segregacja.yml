@@ -2,7 +2,7 @@ name: Segregacja skrzynki
 
 # Porządkuje skrzynkę zbiorczą kontakt@getstykcompany.pl (tam trafia kopia poczty ze wszystkich 42 skrzynek)
 # na foldery 1-Systemowe, 2-Odmowy, 3-Wyslane-oferty, 4-Klienci. Rusza tylko INBOX i tylko maile starsze niż
-# min_wiek_h (domyślnie 12 h), żeby wysyłka i obsługa odpowiedzi zdążyły je przeczytać. Repo publiczne: log = same liczby.
+# min_wiek_h (domyślnie 6 h; kopie z innych skrzynek od razu), żeby wysyłka i obsługa odpowiedzi zdążyły je przeczytać. Repo publiczne: log = same liczby.
 on:
   schedule:
     - cron: '*/10 * * * *'      # odpowiedzi „od razu”; cron GitHuba bywa opóźniony
@@ -16,7 +16,7 @@ on:
       min_wiek_h:
         description: 'przenoś tylko maile starsze niż tyle godzin'
         required: false
-        default: '12'
+        default: '6'
       odpisuj:
         description: 'tak = odpisz ludziom (w trybie podglad tylko przygotuj treści do raportu)'
         required: false
@@ -62,7 +62,7 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           TESTOWE_ADRESY: ${{ secrets.TEST_ODBIORCA }}
           TRYB: ${{ inputs.tryb || 'segreguj' }}
-          MIN_WIEK_H: ${{ inputs.min_wiek_h || '12' }}
+          MIN_WIEK_H: ${{ inputs.min_wiek_h || '6' }}
           ODPISUJ: ${{ inputs.odpisuj || 'tak' }}
           SMTP_HOST: ${{ vars.SMTP_HOST }}
           NADAWCA_NAZWA: ${{ vars.NADAWCA_NAZWA || 'Mateusz Lech' }}

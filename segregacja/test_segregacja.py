@@ -18,10 +18,10 @@ def test_reguly():
     assert s.klasyfikuj(m("jan@firma.pl", "Out of office"), NASZE) == "systemowe"
     assert s.klasyfikuj(m("Mateusz <kontakt@stykcompany.pl>", "Re: strona", "Dobra, biorę"), NASZE) == "systemowe"
     assert s.klasyfikuj(m("jan@firma.pl", "Re: strona", "Nie jestem zainteresowany, proszę nie pisać"), NASZE) == "odmowy"
-    assert s.klasyfikuj(m("jan@firma.pl", "Re: strona", "Ile to kosztuje? Wyślijcie cennik"), NASZE) == "klienci"
-    assert s.klasyfikuj(m("kontakt@gostykcompany.pl", "[Styk #3] Szkic do zatwierdzenia: Re: strona"), NASZE) == "oferty"
+    assert s.klasyfikuj(m("jan@firma.pl", "Re: strona", "Ile to kosztuje? Wyślijcie cennik"), NASZE) == "inne"
+    assert s.klasyfikuj(m("kontakt@gostykcompany.pl", "[Styk #3] Szkic do zatwierdzenia: Re: strona"), NASZE) == "systemowe"
     assert s.klasyfikuj(m("kontakt@gostykcompany.pl", "[Styk Z#2] Płatność: strona – Firma"), NASZE) == "klienci"
-    assert s.klasyfikuj(m("kontakt@gostykcompany.pl", "[Styk] Do Ciebie: Re: x (a@b.pl)"), NASZE) == "klienci"
+    assert s.klasyfikuj(m("kontakt@gostykcompany.pl", "[Styk] Do Ciebie: Re: x (a@b.pl)"), NASZE) == "inbox"
     assert s.klasyfikuj(m("kontakt@gostykcompany.pl", "[Styk] Podsumowanie dnia 2026-12-19"), NASZE) == "systemowe"
     assert s.klasyfikuj(m("a@gmail.com", "Re: Strona sali weselnej", "Nie sądze ... Dziękuję- bez odbioru pozdrawiam"), NASZE) == "odmowy"
     assert s.klasyfikuj(m("z@gmail.com", "Re: Strona z realizacjami kuchni", "Tylko ja mebli kuchnnych nie robię 🤗."), NASZE) == "odmowy"
@@ -30,7 +30,15 @@ def test_reguly():
     assert s.klasyfikuj(m("t@gmail.com", "Re: NOVA MEBLE – strona internetowa", "Dzien dobry. Poproszę przygotowac"), NASZE) == "demo"
     k = m("kontakt@gostykcompany.pl", "Strona dla firmy")
     k.replace_header("To", "klient@firma.pl")
-    assert s.klasyfikuj(k, NASZE) == "oferty"
+    assert s.klasyfikuj(k, NASZE) == "systemowe"
+    import datetime as dt
+    g = dt.datetime(2026, 12, 27, tzinfo=dt.timezone.utc)
+    assert s.mozna_ruszyc(m("a@b.pl", "x"), g, g - dt.timedelta(hours=6))            # kopia z gostykcompany – od razu
+    k2 = m("a@b.pl", "x"); k2.replace_header("To", "kontakt@getstykcompany.pl")
+    assert not s.mozna_ruszyc(k2, g, g - dt.timedelta(hours=6))
+    assert s.mozna_ruszyc(k2, g - dt.timedelta(hours=7), g - dt.timedelta(hours=6))
+    assert s.kat_z_flag("\\Seen StykKdemo") == "demo" and s.kat_z_flag("\\Seen") is None
+    assert s.CENA.search("kosztuje od 1 900 zł") and not s.CENA.search("darmowe demo")
 
 if __name__ == "__main__":
     test_reguly(); print("OK")

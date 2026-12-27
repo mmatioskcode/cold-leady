@@ -1,16 +1,21 @@
-"""Segregacja skrzynki zbiorczej kontakt@getstykcompany.pl na 4 foldery:
-  1-Systemowe       – odbicia, autoodpowiedzi, powiadomienia usług, nasze testy, podsumowania, reklamy do nas
-  2-Odmowy          – ludzie, którzy odmawiają / każą nie pisać / wypisują się
-  3-Wyslane-oferty  – nasze własne wysłane maile i szkice ofert z obsługi klienta
-  4-Klienci         – ludzie zainteresowani, pytania, rozmowy, płatności
-
-Przenosi tylko z INBOX i tylko wiadomości starsze niż MIN_WIEK_H godzin (domyślnie 12), żeby wysyłka i obsługa
-odpowiedzi zdążyły je przeczytać (czytają INBOX po UID). Folderu Cold-wyslane (księga wysyłki) i spamu NIE rusza.
+"""Segregacja skrzynki zbiorczej kontakt@getstykcompany.pl (zasady Mateusza z 27.12):
+  1-Systemowe       – odbicia, autoodpowiedzi, powiadomienia, nasze testy i maile, reklamy do nas
+  2-Odmowy          – osoby, które odmówiły (ostatnia wiadomość = odmowa)
+  3-Wyslane-oferty  – osoby, którym wysłaliśmy ofertę/wycenę (PDF albo cena w zł w naszym mailu)
+  4-Klienci         – tylko osoby, które już są klientami (sha256 adresu w klienci_hash.txt) + powiadomienia o płatności
+  Demo              – osoby, dla których robimy demo (prosiły / zgodziły się)
+  INBOX             – pozostałe ludzkie odpowiedzi (np. samo pytanie) – zostają, żeby było je widać
+Folder wybierany dla OSOBY (wszystkie jej maile i kopie naszych maili do niej razem). Kategoria każdej wiadomości
+zapisana w słowie kluczowym IMAP StykK<kat>, żeby nie pytać modelu dwa razy.
+Kopie z innych skrzynek (adres naszej innej skrzynki w To) przenosi od razu – oryginał leży w tamtej skrzynce.
+Maile adresowane tylko do skrzynki zbiorczej przenosi po MIN_WIEK_H h (domyślnie 6; wysyłka czyta INBOX po UID,
+a w nocy przebieg wysyłki jest najwyżej co ~5 h). Folderu Cold-wyslane (księga wysyłki) i spamu NIE rusza.
 Repo jest publiczne: log zawiera tylko liczby.
 Ludzkie odpowiedzi rozróżnia Claude Haiku (ANTHROPIC_API_KEY); bez klucza – reguły słownikowe.
 """
 import datetime as dt
 import email
+import hashlib
 import imaplib
 import json
 import os
@@ -25,7 +30,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 SKRZYNKA = os.environ.get("SKRZYNKA", "kontakt@getstykcompany.pl").strip().lower()
 IMAP_HOST = os.environ.get("IMAP_HOST", "imap.dpoczta.pl")
-MIN_WIEK_H = float(os.environ.get("MIN_WIEK_H") or 12)
+MIN_WIEK_H = float(os.environ.get("MIN_WIEK_H") or 6)
 TRYB = os.environ.get("TRYB", "segreguj")
 ODPISUJ = os.environ.get("ODPISUJ", "tak") == "tak"
 PRZEKLASYFIKUJ = os.environ.get("PRZEKLASYFIKUJ", "nie") == "tak"          # podglad = tylko liczy, segreguj = przenosi
@@ -52,7 +57,19 @@ ODMOWA = re.compile(r"(nie jeste[śs]my zainteresowan|nie jestem zainteresowan|n
 DEMO = re.compile(r"(popros[zę]|prosz[eę] (przygotowa|zrobi|o demo|wys[łl]a)|ch[eę]tnie|jestem zainteresowan|jeste[śs]my zainteresowan|"
                   r"^\s*tak\b|mo[żz]na zobaczy|zr[oó]bcie|przygotujcie)", re.I)
 
-licz = {k: 0 for k in ("inbox", "za_mlode", "systemowe", "odmowy", "oferty", "klienci", "demo", "haiku", "przeklasyfikowane", "bledy")}
+licz = {k: 0 for k in ("inbox", "za_mlode", "systemowe", "odmowy", "oferty", "klienci", "demo", "inne", "haiku", "przeklasyfikowane",
+                       "bledy", "osoby")}
+LUDZKIE = ("odmowy", "demo", "inne")
+FLAGA_KAT = "StykK"                     # + kategoria, np. StykKdemo
+CENA = re.compile(r"\d[\d\s\u00a0]*\s?(zł|zl|pln)\b", re.I)
+
+
+def klienci_hash():
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "klienci_hash.txt")) as f:
+            return {l.strip().lower() for l in f if re.fullmatch(r"[0-9a-f]{64}", l.strip().lower())}
+    except OSError:
+        return set()
 
 
 def log(*a):
@@ -144,12 +161,12 @@ def zapytaj_haiku(od, temat, tresc):
                     "darmowego demo strony. Odpowiedz JEDNYM słowem: "
                     "odmowy (odmowa, brak zainteresowania, „nie robię/nie zajmuję się tym”, mail nie w ich branżę, sarkazm, pretensje, prośba o niepisanie/usunięcie, skarga), "
                     "demo (prosi o demo albo się na nie zgadza: tak, poproszę, proszę przygotować, chętnie zobaczę), "
-                    "klienci (zainteresowanie, pytanie, prośba o ofertę/cenę/kontakt, umawianie rozmowy, cokolwiek co wymaga odpowiedzi handlowej), "
+                    "inne (pytanie, prośba o ofertę/cenę/kontakt, umawianie rozmowy, cokolwiek innego od człowieka), "
                     "systemowe (autoodpowiedź, powiadomienie, newsletter, reklama/oferta skierowana DO nas, spam, test)."),
             messages=[{"role": "user", "content": f"Od: {od}\nTemat: {temat}\n\n{tresc}"}])
         licz["haiku"] += 1
         s = "".join(b.text for b in r.content if getattr(b, "type", "") == "text").strip().lower()
-        for k in ("odmowy", "demo", "klienci", "systemowe"):
+        for k in ("odmowy", "demo", "inne", "systemowe"):
             if k in s:
                 return k
     except Exception as e:
@@ -159,7 +176,7 @@ def zapytaj_haiku(od, temat, tresc):
 
 def reguly_systemowe(msg, nasze):
     """True, gdy na maila nie odpisujemy: powiadomienie naszej obsługi, nasz własny mail, test albo automat."""
-    return klasyfikuj(msg, nasze, bez_ai=True) in ("systemowe", "oferty")
+    return klasyfikuj(msg, nasze, bez_ai=True) != "czlowiek"
 
 
 def klasyfikuj(msg, nasze, bez_ai=False):
@@ -170,15 +187,13 @@ def klasyfikuj(msg, nasze, bez_ai=False):
 
     # powiadomienia z naszej obsługi klienta
     if temat.startswith("[Styk"):
-        if re.match(r"\[Styk #\d+\]", temat):
-            return "oferty"
-        if re.match(r"\[Styk( Z#\d+\] Płatność|\] Do Ciebie|\] Rozmowa)", temat):
+        if re.match(r"\[Styk Z#\d+\] Płatność", temat):
             return "klienci"
+        if re.match(r"\[Styk\] (Do Ciebie|Rozmowa)", temat):
+            return "inbox"            # do Mateusza – zostaje w Odebranych
         return "systemowe"
-    # nasze własne maile (kopie wysłanych)
+    # nasze własne maile (kopie wysłanych, szkice)
     if od in nasze:
-        if adresaci - nasze:
-            return "oferty"
         return "systemowe"
     if od in TESTOWE_ADRESY or any(dom == d or dom.endswith("." + d) for d in NASZE_DOMENY_TESTOWE):
         return "systemowe"
@@ -198,7 +213,7 @@ def klasyfikuj(msg, nasze, bez_ai=False):
         return k
     if ODMOWA.search(temat + " " + tr):
         return "odmowy"
-    return "demo" if DEMO.search(tr) else "klienci"
+    return "demo" if DEMO.search(tr) else "inne"
 
 
 def przenies(im, uids, cel, move):
@@ -250,6 +265,181 @@ def raport(im, cele, plik):
     with open(plik, "w") as f:
         json.dump(wyn, f, ensure_ascii=False, indent=1)
 
+def naglowki(im, uids, pola="FROM TO CC DATE"):
+    """{uid: (flagi bytes, Message z nagłówkami, INTERNALDATE)} dla podanych UID w zaznaczonym folderze."""
+    wyn = {}
+    for i in range(0, len(uids), 200):
+        typ, dd = im.uid("FETCH", b",".join(uids[i:i + 200]).decode(), f"(UID FLAGS INTERNALDATE BODY.PEEK[HEADER.FIELDS ({pola})])")
+        for x in dd or []:
+            if not isinstance(x, tuple):
+                continue
+            meta = x[0].decode(errors="ignore")
+            mu = re.search(r"UID (\d+)", meta)
+            if not mu:
+                continue
+            md = re.search(r'INTERNALDATE "([^"]+)"', meta)
+            data = dt.datetime.strptime(md.group(1).strip(), "%d-%b-%Y %H:%M:%S %z") if md else None
+            mf = re.search(r"FLAGS \(([^)]*)\)", meta)
+            wyn[mu.group(1)] = ((mf.group(1) if mf else ""), email.message_from_bytes(x[1], policy=policy.default), data)
+    return wyn
+
+
+def kat_z_flag(flagi):
+    m = re.search(FLAGA_KAT + r"(odmowy|demo|inne)\b", flagi)
+    return m.group(1) if m else None
+
+
+def mozna_ruszyc(h, data, granica):
+    """Kopia z innej naszej skrzynki (oryginał leży tam) – od razu; mail tylko do skrzynki zbiorczej – po MIN_WIEK_H."""
+    adresaci = {a.lower() for _, a in getaddresses([str(x) for x in h.get_all("To", []) + h.get_all("Cc", [])])}
+    if any(a.startswith("kontakt@") and a != SKRZYNKA and "stykcompany" in a for a in adresaci):
+        return True
+    return data is None or data <= granica
+
+
+def otaguj(im, cele, nasze, move):
+    """Krok 1: każda nowa wiadomość dostaje kategorię. Automaty → 1-Systemowe, płatności → 4-Klienci,
+    ludzkie → słowo kluczowe StykK<kat> (folder wybiera potem po_osobach)."""
+    granica = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=MIN_WIEK_H)
+    zrodla = ["INBOX"] + [cele[k] for k in ("demo", "oferty", "klienci", "odmowy")]
+    if PRZEKLASYFIKUJ:
+        zrodla.append(cele["systemowe"])
+    for zrodlo in zrodla:
+        if im.select(q(zrodlo))[0] != "OK":
+            continue
+        warunki = ["NOT", "KEYWORD", "StykKopia"] + sum((["NOT", "KEYWORD", FLAGA_KAT + k] for k in LUDZKIE), [])
+        typ, d = im.uid("SEARCH", None, *warunki)
+        uids = (d[0] or b"").split()
+        if zrodlo == "INBOX":
+            licz["inbox"] = len(uids)
+        przenies_do = {"systemowe": [], "klienci": []}
+        for uid, (flagi, h, data) in naglowki(im, uids).items():
+            if zrodlo == "INBOX" and not mozna_ruszyc(h, data, granica):
+                licz["za_mlode"] += 1
+                continue
+            try:
+                typ, dd = im.uid("FETCH", uid, "(BODY.PEEK[HEADER] BODY.PEEK[TEXT]<0.20000>)")
+                hh, t = b"", b""
+                for x in dd:
+                    if isinstance(x, tuple):
+                        if b"HEADER" in x[0]:
+                            hh = x[1]
+                        else:
+                            t = x[1]
+                msg = email.message_from_bytes(hh + b"\r\n" + t, policy=policy.default)
+                kat = klasyfikuj(msg, nasze)
+            except Exception as ex:
+                log("Błąd klasyfikacji:", type(ex).__name__)
+                licz["bledy"] += 1
+                continue
+            if kat in LUDZKIE:
+                if TRYB == "segreguj":
+                    im.uid("STORE", uid, "+FLAGS", "(" + FLAGA_KAT + kat + ")")
+            elif kat in przenies_do and zrodlo != cele[kat]:
+                przenies_do[kat].append(uid)
+                licz[kat] += 1
+        if TRYB == "segreguj":
+            for kat, lst in przenies_do.items():
+                if lst:
+                    przenies(im, lst, cele[kat], move)
+
+
+def dostal_oferte(konto, klient, cache):
+    """Czy w Wysłanych / księdze naszej skrzynki jest mail do tej osoby z PDF-em albo ceną w zł."""
+    if (konto["login"], klient) in cache:
+        return cache[(konto["login"], klient)]
+    wynik = False
+    try:
+        im = cache.setdefault(("im", konto["login"]), polacz(konto))
+        typ, lst = im.list()
+        for l in lst or []:
+            t = l.decode(errors="ignore") if isinstance(l, bytes) else str(l)
+            if not re.search(r"\\Sent", t):
+                continue
+            if im.select(q(t.rsplit(" ", 1)[-1].strip('"')), readonly=True)[0] != "OK":
+                continue
+            typ, d = im.uid("SEARCH", None, "TO", '"' + klient + '"')
+            for u in (d[0] or b"").split():
+                typ, dd = im.uid("FETCH", u.decode(), "(BODY.PEEK[])")
+                raw = next((x[1] for x in dd if isinstance(x, tuple)), b"")
+                m = email.message_from_bytes(raw, policy=policy.default)
+                if any((p.get_filename() or "").lower().endswith(".pdf") for p in m.iter_attachments()) or \
+                        CENA.search(tekst(m, 4000)):
+                    wynik = True
+                    break
+    except Exception as e:
+        log("Oferta: błąd sprawdzania", type(e).__name__)
+    cache[(konto["login"], klient)] = wynik
+    return wynik
+
+
+def po_osobach(im, cele, konta, nasze, move):
+    """Krok 2: folder dla każdej osoby; wszystkie jej maile i kopie naszych maili do niej trafiają razem."""
+    granica = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=MIN_WIEK_H)
+    po_adresie = {a.lower(): k for k in konta for a in [k["login"]] + list(k.get("nadawcy") or [])}
+    klienci = klienci_hash()
+    foldery = ["INBOX"] + [cele[k] for k in ("demo", "oferty", "klienci", "odmowy")]
+    osoby = {}          # adres -> lista (folder, uid, kat, data, nasz, można)
+    kopie = {}          # adres klienta -> lista (folder, uid)
+    for f in foldery:
+        if im.select(q(f), readonly=True)[0] != "OK":
+            continue
+        typ, d = im.uid("SEARCH", None, "OR", "OR", "KEYWORD", FLAGA_KAT + "odmowy", "KEYWORD", FLAGA_KAT + "demo",
+                        "KEYWORD", FLAGA_KAT + "inne")
+        for uid, (flagi, h, data) in naglowki(im, (d[0] or b"").split()).items():
+            od = parseaddr(str(h.get("From", "")))[1].lower()
+            adresaci = [a.lower() for _, a in getaddresses([str(x) for x in h.get_all("To", []) + h.get_all("Cc", [])])]
+            nasz = next((a for a in adresaci if a in po_adresie and a != SKRZYNKA), None) or \
+                next((a for a in adresaci if a in po_adresie), None)
+            try:
+                kiedy = email.utils.parsedate_to_datetime(str(h.get("Date"))) if h.get("Date") else data
+            except Exception:
+                kiedy = data
+            osoby.setdefault(od, []).append((f, uid, kat_z_flag(flagi), kiedy, nasz,
+                                             f != "INBOX" or mozna_ruszyc(h, data, granica)))
+        if f != "INBOX":
+            typ, d = im.uid("SEARCH", None, "KEYWORD", "StykKopia")
+            for uid, (flagi, h, data) in naglowki(im, (d[0] or b"").split(), "TO").items():
+                for _, a in getaddresses([str(x) for x in h.get_all("To", [])]):
+                    kopie.setdefault(a.lower(), []).append((f, uid))
+    cache = {}
+    ruchy = {}          # (z, do) -> [uid]
+    for od, lista in osoby.items():
+        licz["osoby"] += 1
+        lista.sort(key=lambda x: x[3].timestamp() if x[3] else 0)
+        kats = [x[2] for x in lista]
+        nasz = next((x[4] for x in reversed(lista) if x[4]), None)
+        if hashlib.sha256(od.encode()).hexdigest() in klienci:
+            cel = cele["klienci"]
+        elif kats[-1] == "odmowy":
+            cel = cele["odmowy"]
+        elif "demo" in kats:
+            cel = cele["demo"]
+        elif nasz and dostal_oferte(po_adresie[nasz], od, cache):
+            cel = cele["oferty"]
+        else:
+            cel = "INBOX"
+        kat_licz = {cele[k]: k for k in ("klienci", "odmowy", "demo", "oferty")}.get(cel, "inne")
+        licz[kat_licz] += 1
+        for f, uid, _, _, _, mozna in lista:
+            if f != cel and mozna:
+                ruchy.setdefault((f, cel), []).append(uid)
+        if cel != "INBOX":                  # kopii naszych maili nie wkładamy do INBOX (czyta go wysyłka)
+            for f, uid in kopie.get(od, []):
+                if f != cel:
+                    ruchy.setdefault((f, cel), []).append(uid)
+    for k, v in cache.items():
+        if k[0] == "im":
+            try:
+                v.logout()
+            except Exception:
+                pass
+    if TRYB == "segreguj":
+        for (z, do), uids in ruchy.items():
+            if im.select(q(z))[0] == "OK":
+                przenies(im, uids, do, move)
+                licz["przeklasyfikowane"] += len(uids)
+
 
 def main():
     konta = wczytaj_konta()
@@ -278,59 +468,9 @@ def main():
             auto_odpowiedzi.odpisz(im, cele, konta, nasze, TRYB)
         except Exception as e:
             log("Odpowiedzi: przerwane", type(e).__name__)
-    granica = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=MIN_WIEK_H)
     move = "MOVE" in [c.decode() if isinstance(c, bytes) else c for c in im.capabilities]
-    zrodla = [("INBOX", None)]
-    if PRZEKLASYFIKUJ:      # ponowna ocena maili już rozłożonych (np. po poprawce reguł)
-        zrodla += [(cele[kat], kat) for kat in ("klienci", "odmowy", "systemowe", "demo")]
-    for zrodlo, obecna in zrodla:
-        typ, _ = im.select(q(zrodlo))
-        if typ != "OK":
-            log("Nie da się otworzyć", zrodlo)
-            continue
-        typ, d = im.uid("SEARCH", None, "NOT", "KEYWORD", "StykKopia")   # kopie naszych maili (watki.py) zostają przy rozmowie
-        uids = (d[0] or b"").split()
-        if obecna is None:
-            licz["inbox"] = len(uids)
-        wyniki = {kat: [] for kat in FOLDERY}
-        daty = {}
-        for i in range(0, len(uids), 500):
-            typ, dd = im.uid("FETCH", b",".join(uids[i:i + 500]).decode(), "(UID INTERNALDATE)")
-            for x in dd:
-                t = x.decode(errors="ignore") if isinstance(x, bytes) else ""
-                mu, md = re.search(r"UID (\d+)", t), re.search(r'INTERNALDATE "([^"]+)"', t)
-                if mu and md:
-                    daty[mu.group(1)] = dt.datetime.strptime(md.group(1).strip(), "%d-%b-%Y %H:%M:%S %z")
-        for u in uids:
-            uid = u.decode()
-            if obecna is None and uid in daty and daty[uid] > granica:
-                licz["za_mlode"] += 1
-                continue
-            try:
-                typ, dd = im.uid("FETCH", uid, "(BODY.PEEK[HEADER] BODY.PEEK[TEXT]<0.20000>)")
-                h, t = b"", b""
-                for x in dd:
-                    if isinstance(x, tuple):
-                        if b"HEADER" in x[0]:
-                            h = x[1]
-                        else:
-                            t = x[1]
-                msg = email.message_from_bytes(h + b"\r\n" + t, policy=policy.default)
-                kat = klasyfikuj(msg, nasze)
-            except Exception as ex:
-                log("Błąd klasyfikacji:", type(ex).__name__)
-                licz["bledy"] += 1
-                kat = obecna or "klienci"     # w razie wątpliwości lepiej, żeby człowiek zobaczył
-            if kat == obecna:
-                continue
-            wyniki[kat].append(uid)
-            licz[kat] += 1
-            if obecna:
-                licz["przeklasyfikowane"] += 1
-        if TRYB == "segreguj":
-            for kat, lst in wyniki.items():
-                if lst:
-                    przenies(im, lst, cele[kat], move)
+    otaguj(im, cele, nasze, move)
+    po_osobach(im, cele, konta, nasze, move)
     if os.environ.get("WATKI", "tak") == "tak":
         import watki
         try:
@@ -340,9 +480,10 @@ def main():
     if os.environ.get("RAPORT_PLIK"):
         raport(im, cele, os.environ["RAPORT_PLIK"])
     im.logout()
-    log(f"Tryb: {TRYB}; INBOX: {licz['inbox']}, za młode (<{MIN_WIEK_H:g} h, zostają): {licz['za_mlode']}")
+    log(f"Tryb: {TRYB}; INBOX: {licz['inbox']}, za młode (<{MIN_WIEK_H:g} h, zostają): {licz['za_mlode']}, osoby: {licz['osoby']}")
     for kat, nazwa in FOLDERY.items():
         log(f"  {nazwa}: {licz[kat]}")
+    log(f"  INBOX (inne ludzkie): {licz['inne']}")
     log(f"Klasyfikacje Haiku: {licz['haiku']}, przeklasyfikowane: {licz['przeklasyfikowane']}, błędy: {licz['bledy']}")
     s = os.environ.get("GITHUB_STEP_SUMMARY")
     if s:
