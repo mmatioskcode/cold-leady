@@ -57,7 +57,10 @@ def z_leadow(pliki, szukane):
     wyn = {}
     for p in pliki:
         with open(p, newline="", encoding="utf-8-sig") as f:
-            for r in csv.DictReader(f):
+            wiersze = csv.DictReader(f)
+            if "telefon" not in (wiersze.fieldnames or []):   # korekta_*.csv (sama branża) to nie lista leadów
+                continue
+            for r in wiersze:
                 e = (r.get("email") or "").strip().lower()
                 if e in szukane and e not in wyn:
                     wyn[e] = {"phone": crm.numer(r.get("telefon")), "firm": (r.get("firma") or "").strip(),
