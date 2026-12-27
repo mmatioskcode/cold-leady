@@ -65,7 +65,7 @@ def test_zbierz_i_wyslij():
     except RuntimeError:
         pass
     # nieudana ocena: najwyżej MAKS_PROB prób tej samej rozmowy, potem spokój do następnej wiadomości
-    baza, wyslane = {}, []
+    baza, wyslane, zbierz = {}, [], crm.zbierz
     def wyslij(co, **d):
         if co == "watek":
             baza[d["watek"]["email"]] = d["watek"]["content_hash"]
@@ -78,8 +78,16 @@ def test_zbierz_i_wyslij():
         for _ in range(5):
             crm.synchronizuj(Imap(), CELE, {"kontakt@go.pl"})
         assert wyslane.count("watek") == crm.MAKS_PROB and wyslane.count("koniec") == 5
+        # odmowa nie trafia do CRM ani do Claude'a, a wcześniejsza rozmowa znika z list (brak na liście „koniec”)
+        baza.clear(); wyslane.clear()
+        adresy = []
+        crm.wyslij = lambda co, **d: (adresy.append(d.get("adresy")), wyslij(co, **d))[1]
+        crm.zbierz = lambda *a: {"jan@firma.pl": {**zbierz(*a)["jan@firma.pl"], "folder": "odmowa"}}
+        crm.synchronizuj(Imap(), CELE, {"kontakt@go.pl"})
+        assert "watek" not in wyslane and adresy[-1] == []
     finally:
         crm.wyslij, crm.ocen = stare
+        crm.zbierz = zbierz
         del os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"], os.environ["ANTHROPIC_API_KEY"]
 
 
