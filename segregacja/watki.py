@@ -1,4 +1,4 @@
-"""Pełne rozmowy w skrzynce zbiorczej: przy każdej ludzkiej odpowiedzi (foldery Demo, 3-Wyslane-oferty, 4-Klienci, 2-Odmowy)
+"""Pełne rozmowy w skrzynce zbiorczej: przy każdej ludzkiej odpowiedzi (INBOX, Demo, 3-Wyslane-oferty, 4-Klienci, 2-Odmowy)
 dokłada kopie NASZYCH maili do tej osoby – cold mail i follow-upy (księga „Cold-wyslane”) oraz odpowiedzi
 („Wysłane”) ze skrzynki, na którą pisała. Kopie trafiają do tego samego folderu z oryginalną datą, oznaczone
 \\Seen i słowem StykKopia, więc webmail (widok „Wątki”) pokazuje całą rozmowę razem.
@@ -44,13 +44,13 @@ def dolacz(im_zb, cele, konta, nasze, tryb):
     po_adresie = {a.lower(): k for k in konta for a in [k["login"]] + list(k.get("nadawcy") or [])}
     od_kiedy = (dt.datetime.now() - dt.timedelta(days=DNI)).strftime("%d-%b-%Y")
     zadania = {}        # nasz adres -> [(folder, uid, adres klienta)]
-    for kat in ("demo", "oferty", "klienci", "odmowy"):
-        f = cele[kat]
+    for f in ["INBOX"] + [cele[k] for k in ("demo", "oferty", "klienci", "odmowy")]:
         typ, _ = im_zb.select(sg.q(f), readonly=True)
         if typ != "OK":
             continue
-        typ, d = im_zb.uid("SEARCH", None, "SINCE", od_kiedy, "NOT", "KEYWORD", FLAGA_WATEK,
-                           "NOT", "KEYWORD", FLAGA_KOPIA)
+        # tylko ludzkie odpowiedzi (z kategorią nadaną przez segregację)
+        typ, d = im_zb.uid("SEARCH", None, "SINCE", od_kiedy, "NOT", "KEYWORD", FLAGA_WATEK, "NOT", "KEYWORD", FLAGA_KOPIA,
+                           "OR", "OR", "KEYWORD", "StykKodmowy", "KEYWORD", "StykKdemo", "KEYWORD", "StykKinne")
         for u in (d[0] or b"").split():
             typ, dd = im_zb.uid("FETCH", u.decode(), "(BODY.PEEK[HEADER.FIELDS (FROM TO CC)])")
             raw = next((x[1] for x in dd if isinstance(x, tuple)), b"")
