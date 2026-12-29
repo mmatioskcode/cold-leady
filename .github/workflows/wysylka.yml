@@ -194,6 +194,14 @@ jobs:
           name: wysylka-stan
           path: stan-cache/
           retention-days: 30
+      - name: Odśwież liczby w CRM
+        # cron crm.yml prawie nie startuje (28–29.12: 3 starty na dobę zamiast 16), więc po każdym przebiegu produkcyjnym
+        # odpalamy go stąd; błąd tego kroku nie zatrzymuje pętli wysyłki
+        if: success() && steps.t.outputs.tryb == 'produkcja' && steps.zapis.outputs.zapisz == 'tak'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/actions/workflows/crm.yml/dispatches" -f ref="${{ github.event.repository.default_branch }}"
       - name: Uruchom następny przebieg
         # Cron GitHuba w tym repo prawie nie startuje (16–17.12: 0 startów rano), więc przebiegi produkcyjne tworzą pętlę:
         # w oknie wysyłki, gdy jest co wysyłać, następny rusza od razu; w pozostałych przypadkach przebieg czeka
