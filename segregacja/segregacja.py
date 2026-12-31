@@ -4,7 +4,7 @@
   3-Wyslane-oferty  – osoby, którym wysłaliśmy ofertę/wycenę (PDF albo cena w zł w naszym mailu)
   4-Klienci         – tylko osoby, które już są klientami (sha256 adresu w klienci_hash.txt) + powiadomienia o płatności
   Demo              – osoby, dla których robimy demo (prosiły / zgodziły się)
-  INBOX             – pozostałe ludzkie odpowiedzi (np. samo pytanie) – zostają, żeby było je widać
+  INBOX             – pozostałe ludzkie odpowiedzi, w tym „zainteresowany” (obiekcja, cena, nie teraz, pytanie – NIE odmowa)
 Folder wybierany dla OSOBY (wszystkie jej maile i kopie naszych maili do niej razem). Kategoria każdej wiadomości
 zapisana w słowie kluczowym IMAP StykK<kat>, żeby nie pytać modelu dwa razy.
 Kopie z innych skrzynek (adres naszej innej skrzynki w To) przenosi od razu – oryginał leży w tamtej skrzynce.
@@ -60,8 +60,15 @@ DEMO = re.compile(r"(popros[zę]|prosz[eę] (przygotowa|zrobi|o demo|wys[łl]a)|
                   r"^\s*(tak|так)\b|mo[żz]na zobaczy|zr[oó]bcie|przygotujcie)", re.I)
 
 licz = {k: 0 for k in ("inbox", "za_mlode", "systemowe", "odmowy", "oferty", "klienci", "demo", "inne", "haiku", "przeklasyfikowane",
-                       "bledy", "osoby")}
-LUDZKIE = ("odmowy", "demo", "inne")
+                       "bledy", "osoby", "zainteresowani")}
+LUDZKIE = ("odmowy", "demo", "inne", "zainteresowany")
+# choć trochę otwarci (obiekcja, cena, nie teraz, pytanie) – takich nigdy nie chowamy w Odmowach
+ZAINTERES = re.compile(r"(pozytywnie|porozmawia|zadzwo|telefoniczn|kontakt telefon|ile (to |by )?kosztuj|koszt|cen[ayięo]\b|cenni|"
+                       r"wycen|bud[żz]et|drogo|tani|nie teraz|na razie nie|na dzie[ńn] dzisiejszy|w przysz[łl]o|p[óo][źz]niej|"
+                       r"po nowym roku|po [śs]wi[ęe]tach|wiosn|jak (to )?dzia[łl]a|co (by|to) (obejmuje|zawiera)|\?)", re.I)
+# odmowy, przy których żadne „?” ani „koszt” nie otwierają furtki (sarkazm, wypisz, skarga)
+TWARDA_ODMOWA = re.compile(r"(🤦|kto u was|kto wam|sk[aą]d (ma(cie|sz)|wzi)|usu[nń]|nie pisa|nie pisz|przesta[ćcn]\w* (do mnie |do nas )?pisa|"
+                           r"spam|wypisz|rodo|nie wyra[żz]am zgody|zg[łl]osz[eę])", re.I)
 FLAGA_KAT = "StykK"                     # + kategoria, np. StykKdemo
 CENA = re.compile(r"\d[\d\s\u00a0]*\s?(zł|zl|pln)\b", re.I)
 
@@ -146,7 +153,8 @@ def tekst(msg, ile=1500, z_cytatem=False):
     # tylko świeża część (bez cytatu naszego maila)
     if z_cytatem:
         return t[:ile]
-    t = re.split(r"(W dniu .{5,80} napisa[łl]|On .{5,80} wrote:|-----Original Message|Od: .{3,80}Wys[łl]ano:|> )", t)[0]
+    t = re.split(r"(W dniu .{5,80} napisa[łl]|Dnia .{5,80} napisa[łl]|On .{5,80} wrote:|-----Original Message|Od: .{3,80}Wys[łl]ano:|"
+                 r"Wiadomo[śs][ćc] napisana przez|u[żz]ytkownik .{3,80} napisa[łl]|Mateusz Lech|kontakt@\w*stykcompany|> )", t)[0]
     return t[:ile]
 
 
@@ -161,14 +169,18 @@ def zapytaj_haiku(od, temat, tresc):
             model=MODEL, max_tokens=1000, output_config={"effort": "low"},
             system=("Klasyfikujesz maile przychodzące do agencji robiącej strony WWW, która wysyła cold maile z propozycją "
                     "darmowego demo strony. Odpowiedz JEDNYM słowem: "
-                    "odmowy (odmowa, brak zainteresowania, „nie robię/nie zajmuję się tym”, mail nie w ich branżę, sarkazm, pretensje, prośba o niepisanie/usunięcie, skarga), "
+                    "odmowy (TYLKO jasna, ostateczna odmowa bez furtki: nie jestem zainteresowany, nie potrzebuję, mamy już stronę, "
+                    "nie robię tego, mail nie w ich branżę, sarkazm, pretensje, prośba o niepisanie/usunięcie, skarga), "
+                    "zainteresowany (choć trochę otwarty: obiekcja co do ceny lub kosztów utrzymania, „nie teraz/może później”, "
+                    "pytanie, prośba o telefon/rozmowę/wycenę/ofertę, pozytywne nastawienie z wątpliwościami – w razie wątpliwości wybierz to), "
                     "demo (prosi o demo albo się na nie zgadza: tak, poproszę, proszę przygotować, chętnie zobaczę), "
-                    "inne (pytanie, prośba o ofertę/cenę/kontakt, umawianie rozmowy, cokolwiek innego od człowieka), "
+                    "inne (samo podziękowanie albo potwierdzenie bez treści), "
                     "systemowe (autoodpowiedź, powiadomienie, newsletter, reklama/oferta skierowana DO nas, spam, test)."),
             messages=[{"role": "user", "content": f"Od: {od}\nTemat: {temat}\n\n{tresc}"}])
         licz["haiku"] += 1
         s = "".join(b.text for b in r.content if getattr(b, "type", "") == "text").strip().lower()
-        for rdzen, k in (("odmow", "odmowy"), ("demo", "demo"), ("inn", "inne"), ("system", "systemowe")):
+        for rdzen, k in (("zainter", "zainteresowany"), ("odmow", "odmowy"), ("demo", "demo"), ("inn", "inne"),
+                         ("system", "systemowe")):
             if rdzen in s:         # model pisze czasem „odmowa” zamiast „odmowy”
                 return k
     except Exception as e:
@@ -214,11 +226,18 @@ def klasyfikuj(msg, nasze, bez_ai=False):
         return "demo"             # samo „tak” na pytanie o darmowe demo (Haiku brał „Так” za systemowe)
     if re.fullmatch(r"\W*(dzi[eę]kuj[eę]|dzi[eę]kujemy|dzi[eę]ki|ok|okej|super|świetnie|spoko)\W*", pierwsza.strip(), re.I):
         return "inne"             # samo podziękowanie (np. za obietnicę demo) to nie odmowa
-    if ODMOWA.search(tr):          # jednoznaczne odmowy bez pytania modelu (Haiku potrafił wrzucić „nie robię kuchni” do Klientów)
+    if TWARDA_ODMOWA.search(tr):
+        return "odmowy"
+    otwarty = bool(ZAINTERES.search(tr))
+    if ODMOWA.search(tr) and not otwarty:   # jednoznaczne odmowy bez pytania modelu
         return "odmowy"
     k = zapytaj_haiku(od, temat, tr)
+    if k == "odmowy" and otwarty:
+        return "zainteresowany"   # lepiej, żeby Mateusz zobaczył o jedną osobę za dużo niż przegapił klienta
     if k:
         return k
+    if otwarty:
+        return "zainteresowany"
     if ODMOWA.search(temat + " " + tr):
         return "odmowy"
     return "demo" if DEMO.search(tr) else "inne"
@@ -293,7 +312,7 @@ def naglowki(im, uids, pola="FROM TO CC DATE"):
 
 
 def kat_z_flag(flagi):
-    m = re.search(FLAGA_KAT + r"(odmowy|demo|inne)\b", flagi)
+    m = re.search(FLAGA_KAT + r"(odmowy|demo|inne|zainteresowany)\b", flagi)
     return m.group(1) if m else None
 
 
@@ -398,8 +417,8 @@ def po_osobach(im, cele, konta, nasze, move):
     for f in foldery:
         if im.select(q(f), readonly=True)[0] != "OK":
             continue
-        typ, d = im.uid("SEARCH", None, "OR", "OR", "KEYWORD", FLAGA_KAT + "odmowy", "KEYWORD", FLAGA_KAT + "demo",
-                        "KEYWORD", FLAGA_KAT + "inne")
+        typ, d = im.uid("SEARCH", None, "OR", "OR", "OR", "KEYWORD", FLAGA_KAT + "odmowy", "KEYWORD", FLAGA_KAT + "demo",
+                        "KEYWORD", FLAGA_KAT + "inne", "KEYWORD", FLAGA_KAT + "zainteresowany")
         for uid, (flagi, h, data) in naglowki(im, (d[0] or b"").split()).items():
             od = parseaddr(str(h.get("From", "")))[1].lower()
             adresaci = [a.lower() for _, a in getaddresses([str(x) for x in h.get_all("To", []) + h.get_all("Cc", [])])]
@@ -425,7 +444,7 @@ def po_osobach(im, cele, konta, nasze, move):
         nasz = next((x[4] for x in reversed(lista) if x[4]), None)
         if hashlib.sha256(od.encode()).hexdigest() in klienci:
             cel = cele["klienci"]
-        elif kats[-1] == "odmowy":
+        elif kats[-1] == "odmowy" and "zainteresowany" not in kats[-2:]:
             cel = cele["odmowy"]
         elif "demo" in kats:
             cel = cele["demo"]
@@ -434,6 +453,8 @@ def po_osobach(im, cele, konta, nasze, move):
         else:
             cel = "INBOX"
         kat_licz = {cele[k]: k for k in ("klienci", "odmowy", "demo", "oferty")}.get(cel, "inne")
+        if cel == "INBOX" and "zainteresowany" in kats:
+            licz["zainteresowani"] += 1
         licz[kat_licz] += 1
         for f, uid, _, _, _, mozna in lista:
             if f != cel and mozna:
@@ -504,7 +525,7 @@ def main():
     log(f"Tryb: {TRYB}; INBOX: {licz['inbox']}, za młode (<{MIN_WIEK_H:g} h, zostają): {licz['za_mlode']}, osoby: {licz['osoby']}")
     for kat, nazwa in FOLDERY.items():
         log(f"  {nazwa}: {licz[kat]}")
-    log(f"  INBOX (inne ludzkie): {licz['inne']}")
+    log(f"  INBOX (inne ludzkie): {licz['inne']}, w tym zainteresowani: {licz['zainteresowani']}")
     log(f"Klasyfikacje Haiku: {licz['haiku']}, przeklasyfikowane: {licz['przeklasyfikowane']}, błędy: {licz['bledy']}")
     s = os.environ.get("GITHUB_STEP_SUMMARY")
     if s:
