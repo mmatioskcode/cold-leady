@@ -19,7 +19,7 @@ def test_reguly():
     assert s.klasyfikuj(m("jan@firma.pl", "Out of office"), NASZE) == "systemowe"
     assert s.klasyfikuj(m("Mateusz <kontakt@stykcompany.pl>", "Re: strona", "Dobra, biorę"), NASZE) == "systemowe"
     assert s.klasyfikuj(m("jan@firma.pl", "Re: strona", "Nie jestem zainteresowany, proszę nie pisać"), NASZE) == "odmowy"
-    assert s.klasyfikuj(m("jan@firma.pl", "Re: strona", "Ile to kosztuje? Wyślijcie cennik"), NASZE) == "inne"
+    assert s.klasyfikuj(m("jan@firma.pl", "Re: strona", "Ile to kosztuje? Wyślijcie cennik"), NASZE) == "zainteresowany"
     assert s.klasyfikuj(m("kontakt@gostykcompany.pl", "[Styk #3] Szkic do zatwierdzenia: Re: strona"), NASZE) == "systemowe"
     assert s.klasyfikuj(m("kontakt@gostykcompany.pl", "[Styk Z#2] Płatność: strona – Firma"), NASZE) == "klienci"
     assert s.klasyfikuj(m("kontakt@gostykcompany.pl", "[Styk] Do Ciebie: Re: x (a@b.pl)"), NASZE) == "inbox"
@@ -45,6 +45,12 @@ def test_reguly():
     assert s.klasyfikuj(m("r@gmail.com", "Re: strona", "Так"), NASZE) == "demo"
     assert s.klasyfikuj(m("r@gmail.com", "Re: strona", "Так пн, 21 груд. 2026 р. о 13:44 Mateusz Lech <kontakt@x.pl> пише: > Dzień dobry"), NASZE) == "demo"
     assert s.klasyfikuj(m("r@gmail.com", "Re: strona", "Dziękuję пн, 21 груд. 2026 р. о 18:17 Mateusz Lech пише: > x"), NASZE) == "inne"
+    kup = "Podchodzę do tego pozytywnie, ale koszty utrzymania strony mi się nie zwracają. Możemy porozmawiać telefonicznie wieczorem."
+    assert s.klasyfikuj(m("a@gmail.com", "Re: strona", kup), NASZE) == "zainteresowany"
+    assert s.klasyfikuj(m("k@gmail.com", "Re: strona", "Na dzień dzisiejszy nie, dziękuję"), NASZE) == "zainteresowany"
+    assert s.klasyfikuj(m("k@gmail.com", "Re: strona", "Ile kosztuje taka strona?"), NASZE) == "zainteresowany"
+    assert s.klasyfikuj(m("k@gmail.com", "Re: strona", "Dzień dobry Nie jestem zainteresowany. Pozdrawiam"), NASZE) == "odmowy"
+    assert s.kat_z_flag("StykKzainteresowany") == "zainteresowany"
     assert s.CENA.search("kosztuje od 1 900 zł") and not s.CENA.search("darmowe demo")
 
 if __name__ == "__main__":
