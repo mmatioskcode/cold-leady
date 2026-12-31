@@ -498,6 +498,12 @@ def main():
     for kom in ("list", "lsub"):
         typ, lst = getattr(im, kom)()
         log(kom.upper() + ":", " | ".join((x.decode(errors="ignore") if isinstance(x, bytes) else str(x)) for x in lst or []))
+    if TRYB == "segreguj":
+        import odpowiedzi_crm
+        try:
+            odpowiedzi_crm.wyslij(im, cele, konta)      # przed automatem: komu odpisał człowiek, temu automat już nie odpisuje
+        except Exception as e:
+            log("Odpowiedzi z CRM: przerwane", type(e).__name__)
     if ODPISUJ:
         import auto_odpowiedzi
         try:

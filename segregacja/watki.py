@@ -85,14 +85,18 @@ def usun_duplikaty(im_zb, foldery, tryb):
 def dolacz(im_zb, cele, konta, nasze, tryb):
     po_adresie = {a.lower(): k for k in konta for a in [k["login"]] + list(k.get("nadawcy") or [])}
     od_kiedy = (dt.datetime.now() - dt.timedelta(days=DNI)).strftime("%d-%b-%Y")
+    # raz–dwa razy na godzinę także rozmowy już uzupełnione: ktoś mógł potem napisać do klienta z webmaila
+    odswiez = dt.datetime.now().minute < 30
     zadania = {}        # nasz adres -> [(folder, uid, adres klienta)]
     for f in ["INBOX"] + [cele[k] for k in ("demo", "oferty", "klienci", "odmowy")]:
         typ, _ = im_zb.select(sg.q(f), readonly=True)
         if typ != "OK":
             continue
         # tylko ludzkie odpowiedzi (z kategorią nadaną przez segregację)
-        typ, d = im_zb.uid("SEARCH", None, "SINCE", od_kiedy, "NOT", "KEYWORD", FLAGA_WATEK, "NOT", "KEYWORD", FLAGA_KOPIA,
-                           "OR", "OR", "KEYWORD", "StykKodmowy", "KEYWORD", "StykKdemo", "KEYWORD", "StykKinne")
+        nowe = [] if odswiez and f != cele["odmowy"] else ["NOT", "KEYWORD", FLAGA_WATEK]
+        typ, d = im_zb.uid("SEARCH", None, "SINCE", od_kiedy, *nowe, "NOT", "KEYWORD", FLAGA_KOPIA,
+                           "OR", "OR", "KEYWORD", "StykKodmowy", "KEYWORD", "StykKdemo",
+                           "OR", "KEYWORD", "StykKinne", "KEYWORD", "StykKzainteresowany")
         for u in (d[0] or b"").split():
             typ, dd = im_zb.uid("FETCH", u.decode(), "(BODY.PEEK[HEADER.FIELDS (FROM TO CC)])")
             raw = next((x[1] for x in dd if isinstance(x, tuple)), b"")

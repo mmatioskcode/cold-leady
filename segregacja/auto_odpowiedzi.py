@@ -128,7 +128,7 @@ def juz_odpisane(im, wysl, msgid):
     return typ == "OK" and bool((d[0] or b"").split())
 
 
-def zbuduj(org, nasz, tresc, nadawca_nazwa):
+def zbuduj(org, nasz, tresc, nadawca_nazwa, podpis=True):
     temat = sg.dekoduj(org.get("Subject", ""))
     m = EmailMessage()
     m["From"] = f"{nadawca_nazwa} <{nasz}>"
@@ -139,7 +139,7 @@ def zbuduj(org, nasz, tresc, nadawca_nazwa):
     if org.get("Message-ID"):
         m["In-Reply-To"] = org["Message-ID"]
         m["References"] = ((org.get("References") or "") + " " + org["Message-ID"]).strip()
-    tresc = tresc.strip() + "\n\nPozdrawiam,\nMateusz Lech, StykCompany\n"
+    tresc = tresc.strip() + ("\n\nPozdrawiam,\nMateusz Lech, StykCompany\n" if podpis else "\n")
     m.set_content(tresc, cte="quoted-printable")
     return m
 
