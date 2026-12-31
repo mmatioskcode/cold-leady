@@ -78,13 +78,18 @@ def test_zbierz_i_wyslij():
         for _ in range(5):
             crm.synchronizuj(Imap(), CELE, {"kontakt@go.pl"})
         assert wyslane.count("watek") == crm.MAKS_PROB and wyslane.count("koniec") == 5
-        # odmowa nie trafia do CRM ani do Claude'a, a wcześniejsza rozmowa znika z list (brak na liście „koniec”)
+        # folder Odmowy też czyta Claude: nikt nie znika tylko dlatego, że segregacja uznała maila za odmowę
         baza.clear(); wyslane.clear()
-        adresy = []
-        crm.wyslij = lambda co, **d: (adresy.append(d.get("adresy")), wyslij(co, **d))[1]
+        watki = []
+        crm.wyslij = lambda co, **d: (watki.append(d["watek"]) if co == "watek" else None, wyslij(co, **d))[1]
         crm.zbierz = lambda *a: {"jan@firma.pl": {**zbierz(*a)["jan@firma.pl"], "folder": "odmowa"}}
-        crm.synchronizuj(Imap(), CELE, {"kontakt@go.pl"})
-        assert "watek" not in wyslane and adresy[-1] == []
+        for postawa, folder in (("obiekcja", "rozmowa"), ("niepewne", "rozmowa"), ("odmowa", "odmowa")):
+            baza.clear()
+            crm.ocen = lambda *a, p=postawa: ocena(postawa=p, obiekcja="koszt utrzymania")
+            crm.synchronizuj(Imap(), CELE, {"kontakt@go.pl"})
+            assert watki[-1]["folder"] == folder and watki[-1]["stance"] == postawa
+            assert watki[-1]["call_suggested"] == (postawa != "odmowa")
+            assert watki[-1]["objection"] == ("koszt utrzymania" if postawa == "obiekcja" else "")
     finally:
         crm.wyslij, crm.ocen = stare
         crm.zbierz = zbierz
@@ -92,7 +97,7 @@ def test_zbierz_i_wyslij():
 
 
 def ocena(**z):
-    return {**{k: "" for k in crm._POLA}, "czyj_ruch": "my", "pilnosc": "normalne", "zadzwonic": True, "demo": "wyslane", **z}
+    return {**{k: "" for k in crm._POLA}, "postawa": "zainteresowany", "czyj_ruch": "my", "pilnosc": "normalne", "zadzwonic": True, "demo": "wyslane", **z}
 
 
 def test_wiersz():
@@ -103,8 +108,43 @@ def test_wiersz():
     w = crm.wiersz("jan@firma.pl", o, maile, ocena(telefon="600700800", link_demo="https://a-demo.vercel.app", termin="2026-12-24", termin_telefonu="jutro"))
     assert w["phone"] == "600 700 800" and w["demo_url"] == "https://a-demo.vercel.app" and w["offer_sent_at"] == maile[2]["at"]
     assert w["action_due"] == "2026-12-24" and w["call_due"] is None and w["last_in_at"] == maile[1]["at"] and w["last_from"] == "my"
-    w = crm.wiersz("jan@firma.pl", {**o, "folder": "odmowa"}, maile, ocena(telefon="111222333", link_demo="https://zly.pl", co_dalej="Zadzwoń"))
+    w = crm.wiersz("jan@firma.pl", {**o, "folder": "klient"}, maile, ocena(postawa="odmowa"))
+    assert w["folder"] == "klient"
+    assert crm.wiersz("jan@firma.pl", {**o, "folder": "odmowa"}, maile, None)["folder"] == "rozmowa"      # bez oceny: widać
+    w = crm.wiersz("jan@firma.pl", o, maile, ocena(postawa="odmowa", telefon="111222333", link_demo="https://zly.pl", co_dalej="Zadzwoń"))
     assert w["phone"] == w["demo_url"] == w["next_action"] == "" and not w["call_suggested"] and w["action_owner"] == "nikt"
+
+
+def test_odpowiedz_z_crm():
+    """Tylko do osoby, która do nas pisała; błąd kopii nie zmienia wyniku; każda wysyłka zgłoszona dokładnie raz."""
+    import auto_odpowiedzi as ao, odpowiedzi_crm as oc
+    class Skrz(Imap):
+        def select(self, f, readonly=False):
+            self.f = f.strip('"')
+            return "OK", []
+        def append(self, *a):
+            raise OSError
+    konta = [{"login": "kontakt@go.pl", "haslo": "x"}]
+    wyniki, maile = [], []
+    def crm_wyslij(co, **d):
+        if co == "odpowiedzi":
+            return {"odpowiedzi": [{"id": "1", "email": "jan@firma.pl", "body": "Dzień dobry,\n\nzadzwonię jutro."},
+                                   {"id": "2", "email": "obcy@firma.pl", "body": "x"},
+                                   {"id": "3", "email": "jan@firma.pl", "body": "Pozdrawiam\nMiłosz"}]}
+        wyniki.append(d)
+    stare = crm.wyslij, ao.wyslij, ao.podpisany, oc.zapisz_kopie
+    os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] = "x"
+    try:
+        crm.wyslij, ao.podpisany = crm_wyslij, lambda nasz, m: m.as_bytes()
+        ao.wyslij, oc.zapisz_kopie = lambda k, nasz, m, raw: maile.append((nasz, m)), lambda *a: None
+        oc.wyslij(Skrz(), CELE, konta)
+    finally:
+        crm.wyslij, ao.wyslij, ao.podpisany, oc.zapisz_kopie = stare
+        del os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
+    assert [(w["id"], w["wyslane"]) for w in wyniki] == [("1", True), ("2", False), ("3", True)]
+    assert len(maile) == 2 and maile[0][0] == "kontakt@go.pl" and "jan@firma.pl" in maile[0][1]["To"]
+    assert maile[0][1]["In-Reply-To"] == "<b>" and maile[0][1]["Message-ID"] == "<crm-1@go.pl>"
+    assert "Mateusz Lech, StykCompany" in maile[0][1].get_content() and "Mateusz" not in maile[1][1].get_content()
 
 
 def test_liczby():

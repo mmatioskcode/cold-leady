@@ -24,7 +24,7 @@ import segregacja as sg
 ADRES = os.environ.get("CRM_ADRES", "https://crlohiovtpgebdgovysj.supabase.co/functions/v1/cold-sync")
 ODBIORCA = "styk-crm-cold-sync"
 MODEL = os.environ.get("MODEL_CRM", "claude-opus-5-6")
-WERSJA = "2"                 # podbij, żeby Claude ocenił od nowa wszystkie rozmowy
+WERSJA = "3"                 # podbij, żeby Claude ocenił od nowa wszystkie rozmowy
 MAKS_ANALIZ = int(os.environ.get("CRM_MAKS_ANALIZ") or 40)      # na przebieg; reszta w następnym
 MAKS_PROB = 3                # tyle razy próbujemy ocenić tę samą rozmowę, zanim odpuścimy do następnej wiadomości
 WARSZAWA = ZoneInfo("Europe/Warsaw")
@@ -42,6 +42,15 @@ Na każdą wiadomość automat odpisuje mailem od razu, więc „odpisz na maila
 zapowiada, że Mateusz sam się odezwie. Zadania ludzi to: zrobić demo, wysłać link do demo, przygotować ofertę, zadzwonić.
 
 Pola:
+- postawa: co ta osoba myśli o stronie, sądząc po jej ostatnich wiadomościach:
+  „zainteresowany” (chce demo, oferty, rozmowy), „pytanie” (o coś pyta), „obiekcja” (coś ją powstrzymuje, ale nie zamknęła tematu:
+  cena, koszt utrzymania strony, brak czasu, „nie teraz”, „może kiedyś”, „zastanowię się”, zła wcześniejsza strona, brak zaufania),
+  „odmowa” (jednoznaczne „nie” bez powodu, na który da się odpowiedzieć: „nie, dziękuję”, „mamy stronę i wystarczy”, nie ta branża,
+  koniec działalności, prośba o niepisanie, skarga), „niepewne” (nie da się rozstrzygnąć).
+  Rozmowy z „odmowa” znikają Mateuszowi z oczu, więc przy każdej wątpliwości wybierz „obiekcja” albo „niepewne”. Odmowa z podanym
+  powodem, który można rozwiązać (np. „za drogie utrzymanie”), to „obiekcja”. Pole folder mówi tylko, jak maila oznaczył prosty
+  automat; często się myli, więc oceniaj samą treść.
+- obiekcja: przy postawie „obiekcja” 2–5 słów, co powstrzymuje tę osobę, np. „koszt utrzymania strony”. Inaczej pusto.
 - podsumowanie: 1–2 krótkie zdania po polsku: kto to, czego chce, na czym stanęło. Konkretnie, bez lania wody.
   Tekst będzie czytany także w kolejnych dniach, więc wszędzie podawaj daty („obiecane do 23.12”), a nigdy „dziś”, „jutro”, „w sobotę”,
   „4 dni po terminie”. Nie pisz też, że czegoś nie widać w rozmowie: napisz po prostu, co jest do zrobienia.
@@ -49,11 +58,12 @@ Pola:
 - czyj_ruch: „my” (my mamy coś zrobić), „klient” (czekamy na tę osobę), „nikt” (temat zamknięty, np. odmowa).
 - termin: RRRR-MM-DD, do kiedy trzeba zrobić co_dalej. Obietnica z naszego maila wiąże (demo w 2 dni = data maila + 2 dni). Pusto, gdy brak.
 - pilnosc: „pilne” (obietnica mija dziś lub minęła, albo klient gotowy kupić), „normalne”, „niskie”.
-- zadzwonic: true, gdy telefon realnie pomoże sprzedać: prosi o kontakt, dostała demo lub ofertę i milczy, pyta o cenę albo szczegóły.
-  Zawsze false przy odmowie, prośbie o niepisanie i skardze. Gdy demo dopiero obiecane, zwykle false.
-- termin_telefonu: RRRR-MM-DD. Po wysłaniu demo lub oferty: 2 dni robocze później. Na prośbę o kontakt: najbliższy dzień roboczy. Pusto, gdy zadzwonic=false.
+- zadzwonic: true, gdy telefon realnie pomoże sprzedać: prosi o kontakt, dostała demo lub ofertę i milczy, pyta o cenę albo szczegóły,
+  ma obiekcję albo jej postawa jest niepewna (telefon ma to wyjaśnić; prośba o demo w toku to nie obiekcja). Zawsze false przy odmowie, prośbie o niepisanie i skardze. Gdy demo dopiero obiecane, zwykle false.
+- termin_telefonu: RRRR-MM-DD. Po wysłaniu demo lub oferty: 2 dni robocze później. Na prośbę o kontakt, przy obiekcji i postawie niepewnej: najbliższy dzień roboczy. Pusto, gdy zadzwonic=false.
 - powod_telefonu: jedno zdanie, po co dzwonić.
-- co_powiedziec: 2–4 zdania gotowe do powiedzenia przez telefon, naturalnie, z odniesieniem do tej firmy i tej rozmowy. Nie podawaj cen,
+- co_powiedziec: 2–4 zdania gotowe do powiedzenia przez telefon, naturalnie, z odniesieniem do tej firmy i tej rozmowy.
+  Przy obiekcji odpowiedz spokojnie właśnie na nią i zakończ pytaniem. Nie podawaj cen,
   których nie ma w rozmowie.
 - demo: „brak”, „obiecane” (osoba chce demo, link jeszcze nie wysłany), „wyslane” (wysłaliśmy link do demo), „zaakceptowane” (demo się spodobało).
 - link_demo: adres demo z NASZEJ wiadomości, inaczej pusto.
@@ -63,7 +73,8 @@ Pola:
 """
 
 _T = {"type": "string"}
-_POLA = {"podsumowanie": _T, "co_dalej": _T, "czyj_ruch": {"type": "string", "enum": ["my", "klient", "nikt"]}, "termin": _T,
+_POLA = {"postawa": {"type": "string", "enum": ["zainteresowany", "pytanie", "obiekcja", "niepewne", "odmowa"]}, "obiekcja": _T,
+         "podsumowanie": _T, "co_dalej": _T, "czyj_ruch": {"type": "string", "enum": ["my", "klient", "nikt"]}, "termin": _T,
          "pilnosc": {"type": "string", "enum": ["pilne", "normalne", "niskie"]}, "zadzwonic": {"type": "boolean"},
          "termin_telefonu": _T, "powod_telefonu": _T, "co_powiedziec": _T,
          "demo": {"type": "string", "enum": ["brak", "obiecane", "wyslane", "zaakceptowane"]}, "link_demo": _T, "kwota_oferty": _T,
@@ -136,7 +147,7 @@ def zbierz(im, cele, nasze):
         if im.select(sg.q(f), readonly=True)[0] != "OK":
             raise RuntimeError("folder")          # niepełny obraz skrzynki = nie ruszamy CRM
         typ, d = im.uid("SEARCH", None, "OR", "OR", "KEYWORD", "StykKodmowy", "KEYWORD", "StykKdemo",
-                        "OR", "KEYWORD", "StykKinne", "KEYWORD", "StykKopia")
+                        "OR", "KEYWORD", "StykKinne", "OR", "KEYWORD", "StykKzainteresowany", "KEYWORD", "StykKopia")
         if typ != "OK":
             raise RuntimeError("szukanie")
         for uid, (flagi, h, data) in sg.naglowki(im, (d[0] or b"").split(), "FROM TO CC DATE MESSAGE-ID").items():
@@ -221,6 +232,16 @@ def ocen(o, maile, dzis=None):
         return None
 
 
+def folder_crm(o, a):
+    """W CRM ukryte są tylko rozmowy, w których Claude po przeczytaniu całości widzi jasną odmowę. Samo to, że segregacja
+    wrzuciła maila do Odmów, nikogo nie chowa (31.12: obiekcja o koszt utrzymania wpadła do Odmów i Mateusz jej nie zobaczył)."""
+    if o["folder"] == "klient":
+        return "klient"
+    if a and a["postawa"] == "odmowa":
+        return "odmowa"
+    return "rozmowa" if o["folder"] == "odmowa" else o["folder"]
+
+
 def wiersz(adres, o, maile, a):
     """Wiersz tabeli cold_threads (tylko pola automatu; notatek i telefonów wpisanych przez ludzi funkcja nie nadpisuje)."""
     przychodzace = [m for m in maile if m["from"] == "oni"]
@@ -228,12 +249,12 @@ def wiersz(adres, o, maile, a):
     pierwsza = przychodzace[0]["at"] if przychodzace else "9999"
     oferta = next((m["at"] for m in maile if m["from"] == "my" and m["at"] > pierwsza and
                    (any(p.lower().endswith(".pdf") for p in m["files"]) or sg.CENA.search(m["text"]))), None)
-    w = {"email": adres, "folder": o["folder"], "mailbox": o["skrzynka"], "name": o["nazwa"][:200], "messages": maile,
+    w = {"email": adres, "folder": folder_crm(o, a), "stance": a["postawa"] if a else "niepewne", "mailbox": o["skrzynka"], "name": o["nazwa"][:200], "messages": maile,
          "last_at": maile[-1]["at"], "last_from": maile[-1]["from"], "last_in_at": przychodzace[-1]["at"] if przychodzace else None,
          "offer_sent_at": oferta, "archived": False}
     if not a:
         return w
-    odmowa = o["folder"] == "odmowa"
+    odmowa = w["folder"] == "odmowa"
     nasze_tresci = " ".join(m["text"] for m in maile if m["from"] == "my")
     ich_cyfry = re.sub(r"\D", "", " ".join(m["text"] for m in przychodzace))
     tel = numer(a["telefon"])
@@ -244,6 +265,7 @@ def wiersz(adres, o, maile, a):
         link = ""
     dzwon = a["zadzwonic"] and not odmowa
     w.update({
+        "objection": a["obiekcja"][:120] if a["postawa"] == "obiekcja" else "",
         "summary": a["podsumowanie"][:1000], "next_action": "" if odmowa else a["co_dalej"][:400],
         "action_owner": "nikt" if odmowa else a["czyj_ruch"], "action_due": None if odmowa else data_lub_nic(a["termin"]),
         "urgency": a["pilnosc"], "call_suggested": dzwon, "call_due": data_lub_nic(a["termin_telefonu"]) if dzwon else None,
@@ -259,8 +281,8 @@ def synchronizuj(im, cele, nasze):
         sg.log("CRM: brak tokenu GitHuba, pomijam")
         return
     znane = {x["email"]: x["content_hash"] for x in wyslij("stan")["watki"]}
-    # odmów Mateusz nie chce w CRM: zostają tylko w skrzynce, a kto odmówi później, zniknie z list przy „koniec”
-    osoby = {a: o for a, o in zbierz(im, cele, nasze).items() if o["folder"] != "odmowa"}
+    # także folder Odmowy: Claude czyta każdą rozmowę, a CRM ukrywa tylko jasne odmowy (folder_crm)
+    osoby = zbierz(im, cele, nasze)
     licz["rozmowy"] = len(osoby)
     for adres, o in osoby.items():
         h = odcisk(o)

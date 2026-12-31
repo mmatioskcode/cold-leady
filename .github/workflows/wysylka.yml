@@ -160,8 +160,16 @@ jobs:
           NADAWCA_NAZWA: ${{ vars.NADAWCA_NAZWA || 'Mateusz Lech' }}
           DKIM_KLUCZ: ${{ secrets.DKIM_KLUCZ }}
           DKIM_SELEKTOR: ${{ vars.DKIM_SELEKTOR || 'styk' }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           pip install --quiet dkimpy==1.1.8
+          # przebieg w dzień trwa ok. 30 min: w tym czasie co 8 min odpalamy segregację, żeby odpowiedzi klientów
+          # i maile napisane w CRM nie czekały do jego końca
+          if [ "$TRYB" = "produkcja" ]; then
+            ( while sleep 480; do gh api -X POST "repos/${{ github.repository }}/actions/workflows/segregacja.yml/dispatches" \
+                -f ref="${{ github.event.repository.default_branch }}" -f "inputs[tryb]=segreguj" >/dev/null 2>&1 || true; done ) &
+            trap "kill $! 2>/dev/null || true" EXIT
+          fi
           python wysylka/wysylka.py
       - name: Zaszyfruj stan (tylko po udanym przebiegu produkcyjnym)
         id: zapis
